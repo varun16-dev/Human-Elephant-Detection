@@ -1,0 +1,1 @@
+-r Integrated-IoT-and-Edge-AI-Acoustic-Early-Warning-System-for-Human-Elephant-Conflict-Mitigation-main/requirements.txt
