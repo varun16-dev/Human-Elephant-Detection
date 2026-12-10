@@ -2354,9 +2354,13 @@ def camera_stream_route():
     return Response(generate(), mimetype='multipart/x-mixed-replace; boundary=frame')
 
 
+_ANALYZE_FRAME_LOCK = threading.Lock()
+
 @app.route('/api/camera/analyze-frame', methods=['POST'])
 def analyze_browser_camera_frame():
     """Run SSD MobileNet v3 elephant detection on a frame captured by the user's browser camera."""
+    if not _ANALYZE_FRAME_LOCK.acquire(blocking=False):
+        return jsonify({"status": "busy", "skipped": True})
     try:
         img_bytes = None
         if 'frame' in request.files:
@@ -2420,6 +2424,8 @@ def analyze_browser_camera_frame():
         return jsonify(res)
     except Exception as e:
         return jsonify({"status": "error", "error": str(e)}), 500
+    finally:
+        _ANALYZE_FRAME_LOCK.release()
 
 def parse_detection_datetime(ts_str, date_str=None, time_str=None):
     """

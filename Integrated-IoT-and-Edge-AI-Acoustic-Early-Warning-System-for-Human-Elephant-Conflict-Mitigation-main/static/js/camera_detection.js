@@ -1456,11 +1456,15 @@ function drawBrowserBoxes(boxes, frameW, frameH, inferenceMs) {
 
 function scheduleBrowserFrameAnalysis() {
   if (!browserCamActive) return;
-  browserCamLoopTimer = setTimeout(analyzeCurrentBrowserFrame, 450);
+  browserCamLoopTimer = setTimeout(analyzeCurrentBrowserFrame, 1400);
 }
 
 function analyzeCurrentBrowserFrame() {
   if (!browserCamActive || browserCamInFlight) return;
+  if (document.visibilityState === 'hidden') {
+    scheduleBrowserFrameAnalysis();
+    return;
+  }
   const video = document.getElementById('browser-cam-video');
   if (!video || video.readyState < 2 || !video.videoWidth || !video.videoHeight) {
     scheduleBrowserFrameAnalysis();

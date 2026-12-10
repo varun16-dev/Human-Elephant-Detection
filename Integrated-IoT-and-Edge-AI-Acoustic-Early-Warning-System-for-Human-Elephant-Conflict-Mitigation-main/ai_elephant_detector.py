@@ -110,6 +110,11 @@ class ElephantDetector:
                     self.is_loaded = False
                     return
 
+                # Constrain OpenCV internal threads on single-core/cloud containers
+                try:
+                    cv2.setNumThreads(1)
+                except Exception:
+                    pass
                 # Load OpenCV DNN detection model (with readNetFromTensorflow fallback)
                 try:
                     net = cv2.dnn_DetectionModel(weights, config)
