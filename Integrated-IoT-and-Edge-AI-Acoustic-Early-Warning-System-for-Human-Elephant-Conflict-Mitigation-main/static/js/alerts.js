@@ -58,7 +58,7 @@ function renderAlertHistory() {
   if (!alertHistory || alertHistory.length === 0) {
     tbody.innerHTML = `
       <tr>
-        <td colspan="6" style="text-align: center; padding: 2rem; color: var(--text-muted);">
+        <td colspan="7" style="text-align: center; padding: 2rem; color: var(--text-muted);">
           <i class="fa-solid fa-circle-info" style="font-size: 1.5rem; margin-bottom: 0.5rem; color: var(--text-dim);"></i>
           <p style="font-weight: 600;">No detection events yet</p>
         </td>
@@ -143,6 +143,27 @@ function renderAlertHistory() {
       webPushStatus = 'sent';
     }
     const notificationBadge = getNotificationBadge(webPushStatus || event.delivery_status);
+
+    // Police dispatch status
+    let policeStatusBadge = '<span class="badge-det no">N/A</span>';
+    if (isElephant) {
+      const pStatus = event.police_status || 'Pending Dispatch';
+      if (pStatus === 'Patrol Responding') {
+        policeStatusBadge = `<span class="badge-det warning" style="background: rgba(249, 115, 22, 0.18); color: #f97316; border: 1px solid rgba(249, 115, 22, 0.4);"><i class="fa-solid fa-car-side"></i> Patrol Responding ${event.patrol_unit ? `(${event.patrol_unit})` : ''}</span>`;
+      } else if (pStatus === 'Acknowledged') {
+        policeStatusBadge = `<span class="badge-det info" style="background: rgba(56, 189, 248, 0.18); color: #38bdf8; border: 1px solid rgba(56, 189, 248, 0.4);"><i class="fa-solid fa-clipboard-check"></i> Acknowledged</span>`;
+      } else if (pStatus === 'Resolved') {
+        policeStatusBadge = `<span class="badge-det yes" style="background: rgba(16, 185, 129, 0.18); color: #10b981; border: 1px solid rgba(16, 185, 129, 0.4);"><i class="fa-solid fa-circle-check"></i> Resolved</span>`;
+      } else {
+        const incKey = event.event_id || event.alert_id || event.id || '';
+        policeStatusBadge = `
+          <div style="display: flex; gap: 0.35rem; align-items: center;">
+            <span class="badge-det warning" style="background: rgba(245, 158, 11, 0.18); color: #f59e0b; border: 1px solid rgba(245, 158, 11, 0.4);"><i class="fa-solid fa-bell"></i> Pending Dispatch</span>
+            <button onclick="window.verifyAndNotifyPolice('${incKey}')" style="background: rgba(56, 189, 248, 0.2); border: 1px solid #38bdf8; color: #38bdf8; padding: 0.2rem 0.45rem; border-radius: 4px; font-size: 0.72rem; font-weight: 700; cursor: pointer;" title="Confirm & Notify Police for Roadblock"><i class="fa-solid fa-bullhorn"></i> Alert Police</button>
+          </div>
+        `;
+      }
+    }
     
     tbody.innerHTML += `
       <tr class="${rowClass}">
@@ -152,9 +173,31 @@ function renderAlertHistory() {
         <td>${location}</td>
         <td>${cameraStatus}</td>
         <td>${notificationBadge}</td>
+        <td>${policeStatusBadge}</td>
       </tr>
     `;
   });
+}
+
+// Forest Officer helper to verify detection and alert police
+window.verifyAndNotifyPolice = async function(incidentId) {
+  try {
+    const res = await fetch('/api/forest/verify-incident', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ incident_id: incidentId })
+    });
+    const data = await res.json();
+    if (res.ok && data.success) {
+      alert('Incident confirmed. Police notified for corridor roadblock.');
+      loadAlertHistory();
+    } else {
+      alert('Error verifying incident: ' + (data.error || 'Server error'));
+    }
+  } catch (e) {
+    alert('Communication error: ' + e.message);
+  }
+};
 }
 
 // Get notification badge HTML

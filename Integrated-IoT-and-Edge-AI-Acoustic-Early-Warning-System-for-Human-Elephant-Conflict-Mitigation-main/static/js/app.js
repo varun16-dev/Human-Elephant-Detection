@@ -93,36 +93,18 @@ function fetchStatusAndNodes() {
       updateMapNodes(nodes, status.herd_info);
     }
 
-    // Update Header Status Indicator
-    const dot = document.getElementById('header-status-dot');
-    const text = document.getElementById('header-status-text');
-
-    if (dot && text) {
-      if (status.overall_status === 'CRITICAL_ALERT') {
-        dot.className = 'dot-indicator alert-pulse';
-        text.textContent = 'CRITICAL THREAT DETECTED';
-      } else if (status.overall_status === 'WARNING') {
-        dot.className = 'dot-indicator active-pulse';
-        dot.style.background = '#f59e0b';
-        text.textContent = 'WARNING: ELEPHANT NEAR FRINGE';
-      } else {
-        dot.className = 'dot-indicator active-pulse';
-        dot.style.background = '#10b981';
-        text.textContent = 'SYSTEM NORMAL - ALL CLEAR';
-      }
-    }
-
-    const onlineCount = nodes ? nodes.filter(n => n.status !== 'OFFLINE').length : 0;
-    const totalCount = nodes ? nodes.length : 0;
-
-    const meshCount = document.getElementById('mesh-node-count');
-    if (meshCount && nodes) {
-      meshCount.textContent = `LoRa Mesh: ${onlineCount}/${totalCount} Online`;
-    }
+    const onlineCount = (nodes && nodes.length > 0)
+      ? nodes.filter(n => n.status !== 'OFFLINE').length
+      : ((status && typeof status.nodes_online === 'number') ? status.nodes_online : 0);
+    const totalCount = Math.max((nodes && nodes.length > 0) ? nodes.length : ((status && status.total_nodes) || 2), 2);
 
     const activeMeshNodes = document.getElementById('active-mesh-nodes');
-    if (activeMeshNodes && nodes) {
-      activeMeshNodes.innerHTML = `<i class="fa-solid fa-tower-broadcast"></i> ${onlineCount}/${totalCount} Nodes Online (LoRa)`;
+    if (activeMeshNodes) {
+      if (onlineCount > 0) {
+        activeMeshNodes.innerHTML = `<i class="fa-solid fa-tower-broadcast"></i> Node ${onlineCount}/${totalCount} is ONLINE`;
+      } else {
+        activeMeshNodes.innerHTML = `<i class="fa-solid fa-tower-broadcast"></i> Node 0/${totalCount} is OFFLINE`;
+      }
     }
   })
   .catch(err => console.error("Error fetching telemetry status:", err));

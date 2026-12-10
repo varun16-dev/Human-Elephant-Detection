@@ -1,0 +1,94 @@
+{
+  "emergency_contacts": [
+    {
+      "id": "rrt-1926",
+      "title": "Forest Rapid Response Team (RRT)",
+      "title_kn": "ಅರಣ್ಯ ತ್ವರಿತ ಕಾರ್ಯಪಡೆ (RRT)",
+      "subtitle": "24x7 Wildlife Incident Hotline",
+      "subtitle_kn": "೨೪x೭ ವನ್ಯಜೀವಿ ತುರ್ತು ಸಹಾಯವಾಣಿ",
+      "phone": "1926",
+      "phone_display": "1926",
+      "icon": "fa-truck-medical",
+      "color": "#ef4444"
+    },
+    {
+      "id": "range-office",
+      "title": "Bannerghatta Range Office",
+      "title_kn": "ಬನ್ನೇರುಘಟ್ಟ ವಲಯ ಅರಣ್ಯ ಕಚೇರಿ",
+      "subtitle": "Forest Officer On-Duty",
+      "subtitle_kn": "ವಲಯ ಅರಣ್ಯಾಧಿಕಾರಿ ಕರ್ತವ್ಯ ಕೊಠಡಿ",
+      "phone": "+918027828100",
+      "phone_display": "+91 80 2782 8100",
+      "icon": "fa-tree",
+      "color": "#10b981"
+    },
+    {
+      "id": "police-112",
+      "title": "Anekal Police Station",
+      "title_kn": "ಆನೇಕಲ್ ಪೊಲೀಸ್ ಠಾಣೆ",
+      "subtitle": "Emergency Law & Order Support",
+      "subtitle_kn": "ತುರ್ತು ಪೊಲೀಸ್ ಸಹಾಯ",
+      "phone": "112",
+      "phone_display": "112",
+      "icon": "fa-shield-halved",
+      "color": "#38bdf8"
+    }
+  ],
+  "sectors": [
+    {
+      "id": "sector-1",
+      "code": "Buthanahalli",
+      "name": "Sector 1 - Buthanahalli North Fringe",
+      "name_kn": "ವಲಯ ೧ - ಭೂತಾನಹಳ್ಳಿ ಉತ್ತರ ಗಡಿ",
+      "lat": 12.8224,
+      "lng": 77.5770,
+      "safe_shelter": "Government Primary School Concrete Community Hall",
+      "safe_shelter_kn": "ಸರ್ಕಾರಿ ಪ್ರಾಥಮಿಕ ಶಾಲೆಯ ಕಾಂಕ್ರೀಟ್ ಸಮುದಾಯ ಭವನ",
+      "safe_route": "Move west along Main Paved Road towards High School",
+      "safe_route_kn": "ಮುಖ್ಯ ಡಾಂಬರು ರಸ್ತೆಯ ಮೂಲಕ ಪಶ್ಚಿಮಕ್ಕೆ ಪ್ರೌಢಶಾಲೆಯ ಕಡೆಗೆ ಸಾಗಿ"
+    },
+    {
+      "id": "sector-2",
+      "code": "Begihalli",
+      "name": "Sector 2 - Begihalli Farm Corridor",
+      "name_kn": "ವಲಯ ೨ - ಬೇಗಿಹಳ್ಳಿ ಕೃಷಿ ಕಾರಿಡಾರ್",
+      "lat": 12.7921,
+      "lng": 77.6162,
+      "safe_shelter": "Milk Dairy Cooperative Reinforced Building",
+      "safe_shelter_kn": "ಹಾಲು ಡೈರಿ ಸಹಕಾರ ಸಂಘದ ಕಟ್ಟಡ",
+      "safe_route": "Avoid lake bund trail; take northern metalled bypass",
+      "safe_route_kn": "ಕೆರೆ ಏರಿ ಮಾರ್ಗವನ್ನು ತಪ್ಪಿಸಿ; ಉತ್ತರ ಬೈಪಾಸ್ ರಸ್ತೆ ಬಳಸಿ"
+    },
+    {
+      "id": "sector-3",
+      "code": "Muthyalamadavu",
+      "name": "Sector 3 - Muthyalamadavu Valley Border",
+      "name_kn": "ವಲಯ ೩ - ಮುತ್ಯಾಲಮಡು ಕಣಿವೆ ಗಡಿ",
+      "lat": 12.7150,
+      "lng": 77.6520,
+      "safe_shelter": "Panchayat Bhavan High Plinth Shelter",
+      "safe_shelter_kn": "ಗ್ರಾಮ ಪಂಚಾಯತಿ ಭವನ ಸುರಕ್ಷಿತ ತಾಣ",
+      "safe_route": "Ascend village hill road away from ravine stream",
+      "safe_route_kn": "ಹಳ್ಳದ ಕಣಿವೆಯಿಂದ ದೂರವಾಗಿ ಗ್ರಾಮದ ಎತ್ತರದ ರಸ್ತೆಗೆ ಸಾಗಿ"
+    },
+    {
+      "id": "sector-4",
+      "code": "Anekal Border",
+      "name": "Sector 4 - Anekal Rural Settlement",
+      "name_kn": "ವಲಯ ೪ - ಆನೇಕಲ್ ಗ್ರಾಮಾಂತರ ವಸತಿ ಪ್ರದೇಶ",
+      "lat": 12.7100,
+      "lng": 77.6900,
+      "safe_shelter": "Sri Maramma Community Temple Enclosure",
+      "safe_shelter_kn": "ಶ್ರೀ ಮಾರಮ್ಮ ದೇವಸ್ಥಾನದ ಸಮುದಾಯ ಆವರಣ",
+      "safe_route": "Main town link road via veterinary hospital",
+      "safe_route_kn": "ಪಶು ಆಸ್ಪತ್ರೆ ಮಾರ್ಗವಾಗಿ ಮುಖ್ಯ ಪಟ್ಟಣದ ರಸ್ತೆ"
+    }
+  ],
+  "thresholds": {
+    "stale_threshold_minutes": 30,
+    "dist_danger_km": 0.5,
+    "dist_alert_km": 1.5,
+    "dist_watch_km": 3.0,
+    "dist_clear_km": 5.0
+  }
+}

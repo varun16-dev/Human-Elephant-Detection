@@ -1,0 +1,16 @@
+{
+  "name": "Villager Community Safety Portal - Bannerghatta",
+  "short_name": "Elephant Alert",
+  "description": "Human-Elephant Conflict Early Warning System for rural settlements and farm fringes",
+  "start_url": "/villager",
+  "display": "standalone",
+  "background_color": "#090e17",
+  "theme_color": "#ef4444",
+  "icons": [
+    {
+      "src": "/static/detections/placeholder.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    }
+  ]
+}

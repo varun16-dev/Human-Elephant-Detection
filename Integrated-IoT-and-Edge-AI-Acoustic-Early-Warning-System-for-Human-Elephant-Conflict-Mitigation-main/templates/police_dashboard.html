@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Police Incident Response Dashboard | Integrated IoT & Edge-AI Early Warning System</title>
+  <title>Police Incident Response & Corridor Dispatch | Karnataka State Police</title>
 
   <!-- Google Fonts -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -36,9 +36,9 @@
       <span class="role-badge-tag police">
         <i class="fa-solid fa-shield"></i> Law Enforcement
       </span>
-      <div class="user-name-display">
+      <div class="user-name-display" id="user-display">
         <i class="fa-solid fa-user-shield" style="color: #38bdf8;"></i>
-        <span>{{ user_name | default('Inspector S. Murthy', true) }} ({{ user_zone | default('Anekal Police Sub-Division', true) }})</span>
+        <span>{{ user_name }} ({{ user_zone }})</span>
       </div>
       <button class="btn-logout" onclick="handleLogout()">
         <i class="fa-solid fa-right-from-bracket"></i> Sign Out
@@ -49,11 +49,42 @@
   <!-- Main Police Dashboard Container -->
   <main class="police-container">
 
-    <!-- KPI Cards Row -->
+    <!-- Real-Time Sync & Audio Status Bar -->
+    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem; flex-wrap: wrap; gap: 0.75rem;">
+      <div id="sync-status-badge" class="police-sync-badge">
+        <span class="dot"></span>
+        <span id="sync-status-text">Connecting to incident dispatch feed...</span>
+      </div>
+      <div style="display: flex; gap: 0.75rem; align-items: center;">
+        <span id="last-synced-time" style="font-size: 0.8rem; color: var(--text-dim);">Last synced: —</span>
+        <button id="btn-audio-toggle" onclick="toggleAudioAlerts()" style="background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.15); color: #fff; padding: 0.35rem 0.75rem; border-radius: 6px; font-size: 0.78rem; cursor: pointer; display: flex; align-items: center; gap: 0.4rem;">
+          <i class="fa-solid fa-volume-high" id="audio-icon" style="color: #10b981;"></i>
+          <span id="audio-label">Chime On</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Live Emergency Alert Cue Toast (Shown on new Pending Dispatch alert) -->
+    <div id="police-alert-cue" class="police-alert-cue">
+      <div style="display: flex; align-items: center; gap: 0.85rem;">
+        <i class="fa-solid fa-triangle-exclamation" style="font-size: 1.6rem; color: #f59e0b;"></i>
+        <div>
+          <div style="font-weight: 800; color: #fff; font-size: 0.95rem;">URGENT CORRIDOR DISPATCH REQUIRED</div>
+          <div id="police-alert-cue-text" style="font-size: 0.82rem; color: #cbd5e1; margin-top: 0.15rem;">
+            New confirmed elephant movement reported. Halt civilian traffic and deploy roadblock unit immediately.
+          </div>
+        </div>
+      </div>
+      <button onclick="dismissAlertCue()" style="background: transparent; border: none; color: #94a3b8; cursor: pointer; font-size: 1.1rem; padding: 0.25rem 0.5rem;">
+        <i class="fa-solid fa-xmark"></i>
+      </button>
+    </div>
+
+    <!-- Summary KPI Cards Row (Computed from real incident statuses) -->
     <div class="police-kpi-grid">
       <div class="kpi-card pending">
         <div>
-          <div class="kpi-num" id="kpi-pending-count">0</div>
+          <div class="kpi-num" id="kpi-pending-count"><span class="police-skeleton-line" style="width: 32px;"></span></div>
           <div class="kpi-title">Pending Dispatch</div>
         </div>
         <div class="kpi-icon-wrap" style="background: rgba(245, 158, 11, 0.15); color: #f59e0b;">
@@ -63,7 +94,7 @@
 
       <div class="kpi-card acknowledged">
         <div>
-          <div class="kpi-num" id="kpi-ack-count">0</div>
+          <div class="kpi-num" id="kpi-ack-count"><span class="police-skeleton-line" style="width: 32px;"></span></div>
           <div class="kpi-title">Acknowledged</div>
         </div>
         <div class="kpi-icon-wrap" style="background: rgba(56, 189, 248, 0.15); color: #38bdf8;">
@@ -73,7 +104,7 @@
 
       <div class="kpi-card responding">
         <div>
-          <div class="kpi-num" id="kpi-resp-count">0</div>
+          <div class="kpi-num" id="kpi-resp-count"><span class="police-skeleton-line" style="width: 32px;"></span></div>
           <div class="kpi-title">Patrol Responding</div>
         </div>
         <div class="kpi-icon-wrap" style="background: rgba(249, 115, 22, 0.15); color: #f97316;">
@@ -83,7 +114,7 @@
 
       <div class="kpi-card resolved">
         <div>
-          <div class="kpi-num" id="kpi-resolved-count">0</div>
+          <div class="kpi-num" id="kpi-resolved-count"><span class="police-skeleton-line" style="width: 32px;"></span></div>
           <div class="kpi-title">Incidents Resolved</div>
         </div>
         <div class="kpi-icon-wrap" style="background: rgba(16, 185, 129, 0.15); color: #10b981;">
@@ -104,11 +135,14 @@
           </p>
         </div>
         <div style="display: flex; gap: 0.6rem; align-items: center;">
-          <button onclick="loadPoliceIncidents()" style="padding: 0.45rem 0.9rem; background: rgba(56, 189, 248, 0.15); border: 1px solid rgba(56, 189, 248, 0.4); color: #38bdf8; border-radius: 6px; cursor: pointer; font-size: 0.84rem; font-weight: 600;">
-            <i class="fa-solid fa-rotate"></i> Refresh Incidents
+          <button id="btn-refresh" onclick="manualRefresh()" style="padding: 0.45rem 0.9rem; background: rgba(56, 189, 248, 0.15); border: 1px solid rgba(56, 189, 248, 0.4); color: #38bdf8; border-radius: 6px; cursor: pointer; font-size: 0.84rem; font-weight: 600; display: inline-flex; align-items: center; gap: 0.4rem; transition: all 0.2s ease;">
+            <i class="fa-solid fa-rotate" id="refresh-icon"></i> Refresh Incidents
           </button>
         </div>
       </div>
+
+      <!-- Action Feedback Banner -->
+      <div id="action-feedback-banner" style="display: none; padding: 0.75rem 1rem; border-radius: 6px; margin: 0 1.25rem 1rem 1.25rem; font-size: 0.85rem; font-weight: 600;"></div>
 
       <div class="incident-table-wrap">
         <table class="police-table">
@@ -124,18 +158,28 @@
             </tr>
           </thead>
           <tbody id="police-incident-tbody">
+            <!-- Skeleton Rows initially rendered while fetching real data -->
             <tr>
-              <td colspan="7" style="text-align: center; padding: 3rem; color: var(--text-muted);">
-                <i class="fa-solid fa-spinner fa-spin" style="font-size: 1.5rem; margin-bottom: 0.5rem;"></i>
-                <p>Loading active police incidents from Supabase...</p>
+              <td><span class="police-skeleton-line" style="width: 80px;"></span></td>
+              <td>
+                <div class="police-skeleton-line" style="width: 60px; margin-bottom: 4px;"></div>
+                <div class="police-skeleton-line" style="width: 75px;"></div>
               </td>
+              <td>
+                <div class="police-skeleton-line" style="width: 140px; margin-bottom: 4px;"></div>
+                <div class="police-skeleton-line" style="width: 180px;"></div>
+              </td>
+              <td><span class="police-skeleton-line" style="width: 90px;"></span></td>
+              <td><span class="police-skeleton-line" style="width: 50px;"></span></td>
+              <td><span class="police-skeleton-line" style="width: 110px;"></span></td>
+              <td><span class="police-skeleton-line" style="width: 130px;"></span></td>
             </tr>
           </tbody>
         </table>
       </div>
     </div>
 
-    <!-- Incident Guidelines / Quick Action Bar for Patrols -->
+    <!-- Police Standard Operating Procedure (SOP) Section -->
     <div class="glass-card" style="padding: 1.5rem;">
       <h3 style="font-size: 1.15rem; font-family: var(--font-title); font-weight: 700; margin-bottom: 0.85rem;">
         <i class="fa-solid fa-shield-halved" style="color: #10b981;"></i> Police Standard Operating Procedure (SOP)
@@ -164,47 +208,297 @@
 
   </main>
 
-  <script>
-    let policeIncidents = [];
+  <!-- Modal: Deploy Roadblock / Patrol Unit -->
+  <div id="modal-deploy" class="police-modal-overlay">
+    <div class="police-modal-content">
+      <div class="police-modal-header">
+        <h3 style="font-family: var(--font-title); font-size: 1.15rem; font-weight: 700;">
+          <i class="fa-solid fa-car-side" style="color: #38bdf8;"></i> Deploy Roadblock / Patrol Unit
+        </h3>
+        <button onclick="closeModal('modal-deploy')" style="background: transparent; border: none; color: #94a3b8; font-size: 1.2rem; cursor: pointer;">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+      <div style="margin-bottom: 1.25rem;">
+        <p style="font-size: 0.85rem; color: var(--text-muted); margin-bottom: 1rem;">
+          Dispatch patrol van or beat team to cordon the fringe road crossing. Record unit designation for audit log.
+        </p>
+        <div style="margin-bottom: 1rem;">
+          <label style="display: block; font-size: 0.78rem; text-transform: uppercase; font-weight: 700; color: #94a3b8; margin-bottom: 0.35rem;">
+            Patrol Unit / Beat Team Name *
+          </label>
+          <input type="text" id="deploy-unit-input" placeholder="e.g. Patrol Van 1 (Bannerghatta Beat)" style="width: 100%; padding: 0.65rem 0.85rem; background: rgba(7, 12, 20, 0.9); border: 1px solid rgba(255, 255, 255, 0.2); border-radius: 6px; color: #fff; font-size: 0.9rem;" />
+        </div>
+        <div>
+          <label style="display: block; font-size: 0.78rem; text-transform: uppercase; font-weight: 700; color: #94a3b8; margin-bottom: 0.35rem;">
+            Roadblock Location & Affected Sector
+          </label>
+          <input type="text" id="deploy-loc-preview" readonly style="width: 100%; padding: 0.65rem 0.85rem; background: rgba(15, 23, 42, 0.6); border: 1px solid rgba(255, 255, 255, 0.1); border-radius: 6px; color: #94a3b8; font-size: 0.85rem;" />
+        </div>
+      </div>
+      <div style="display: flex; justify-content: flex-end; gap: 0.75rem;">
+        <button onclick="closeModal('modal-deploy')" style="padding: 0.5rem 1rem; background: transparent; border: 1px solid rgba(255, 255, 255, 0.2); color: #cbd5e1; border-radius: 6px; cursor: pointer; font-weight: 600;">
+          Cancel
+        </button>
+        <button id="btn-confirm-deploy" onclick="submitPatrolDeployment()" style="padding: 0.5rem 1.2rem; background: #38bdf8; border: none; color: #000; border-radius: 6px; cursor: pointer; font-weight: 700; display: inline-flex; align-items: center; gap: 0.4rem;">
+          <i class="fa-solid fa-paper-plane"></i> Confirm Deployment
+        </button>
+      </div>
+    </div>
+  </div>
 
-    async function loadPoliceIncidents() {
+  <!-- Modal: Mark Incident Resolved -->
+  <div id="modal-resolve" class="police-modal-overlay">
+    <div class="police-modal-content">
+      <div class="police-modal-header">
+        <h3 style="font-family: var(--font-title); font-size: 1.15rem; font-weight: 700;">
+          <i class="fa-solid fa-circle-check" style="color: #10b981;"></i> Mark Incident Resolved
+        </h3>
+        <button onclick="closeModal('modal-resolve')" style="background: transparent; border: none; color: #94a3b8; font-size: 1.2rem; cursor: pointer;">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+      <div style="margin-bottom: 1.25rem;">
+        <p style="font-size: 0.85rem; color: var(--text-muted); margin-bottom: 1rem;">
+          Confirm that the herd has returned to sanctuary reserves and civilian corridor roads are fully cleared.
+        </p>
+        <div>
+          <label style="display: block; font-size: 0.78rem; text-transform: uppercase; font-weight: 700; color: #94a3b8; margin-bottom: 0.35rem;">
+            Resolution & Clearance Note (Optional)
+          </label>
+          <textarea id="resolve-notes-input" rows="3" placeholder="e.g. Range Forest Officers confirmed herd retreated into reserve compartment 4B. Road reopened to civilian vehicular traffic." style="width: 100%; padding: 0.65rem 0.85rem; background: rgba(7, 12, 20, 0.9); border: 1px solid rgba(255, 255, 255, 0.2); border-radius: 6px; color: #fff; font-size: 0.85rem; resize: vertical;"></textarea>
+        </div>
+      </div>
+      <div style="display: flex; justify-content: flex-end; gap: 0.75rem;">
+        <button onclick="closeModal('modal-resolve')" style="padding: 0.5rem 1rem; background: transparent; border: 1px solid rgba(255, 255, 255, 0.2); color: #cbd5e1; border-radius: 6px; cursor: pointer; font-weight: 600;">
+          Cancel
+        </button>
+        <button id="btn-confirm-resolve" onclick="submitResolution()" style="padding: 0.5rem 1.2rem; background: #10b981; border: none; color: #000; border-radius: 6px; cursor: pointer; font-weight: 700; display: inline-flex; align-items: center; gap: 0.4rem;">
+          <i class="fa-solid fa-check-double"></i> Confirm Resolution
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Incident Audit Trail -->
+  <div id="modal-audit" class="police-modal-overlay">
+    <div class="police-modal-content" style="max-width: 600px;">
+      <div class="police-modal-header">
+        <h3 style="font-family: var(--font-title); font-size: 1.15rem; font-weight: 700;">
+          <i class="fa-solid fa-clock-rotate-left" style="color: #38bdf8;"></i> Incident Response Audit Trail
+        </h3>
+        <button onclick="closeModal('modal-audit')" style="background: transparent; border: none; color: #94a3b8; font-size: 1.2rem; cursor: pointer;">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+      <div id="audit-trail-container" style="max-height: 380px; overflow-y: auto; padding-right: 0.5rem;">
+        <!-- Timeline populated dynamically -->
+      </div>
+      <div style="display: flex; justify-content: flex-end; margin-top: 1.25rem;">
+        <button onclick="closeModal('modal-audit')" style="padding: 0.5rem 1.25rem; background: rgba(255, 255, 255, 0.1); border: 1px solid rgba(255, 255, 255, 0.2); color: #fff; border-radius: 6px; cursor: pointer; font-weight: 600;">
+          Close
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // State management
+    let policeIncidents = [];
+    let knownPendingIds = new Set();
+    let isInitialLoad = true;
+    let audioAlertsEnabled = true;
+    let pollInterval = null;
+    let lastSuccessfulSync = null;
+    let activeTargetIncidentId = null;
+
+    // Web Audio Synthesizer for Clean Alert Chimes (Zero external MP3 dependency)
+    let audioCtx = null;
+    function playAlertChime() {
+      if (!audioAlertsEnabled) return;
+      try {
+        const AudioContext = window.AudioContext || window.webkitAudioContext;
+        if (!AudioContext) return;
+        if (!audioCtx) audioCtx = new AudioContext();
+        if (audioCtx.state === 'suspended') audioCtx.resume();
+
+        const now = audioCtx.currentTime;
+        // Two-tone emergency chime: 880Hz (A5) -> 1046Hz (C6)
+        const osc1 = audioCtx.createOscillator();
+        const gain1 = audioCtx.createGain();
+        osc1.type = 'sine';
+        osc1.frequency.setValueAtTime(880, now);
+        osc1.frequency.exponentialRampToValueAtTime(1046, now + 0.18);
+        gain1.gain.setValueAtTime(0.25, now);
+        gain1.gain.exponentialRampToValueAtTime(0.01, now + 0.45);
+
+        osc1.connect(gain1);
+        gain1.connect(audioCtx.destination);
+        osc1.start(now);
+        osc1.stop(now + 0.45);
+      } catch (e) {
+        console.warn('Web Audio chime notice:', e);
+      }
+    }
+
+    function toggleAudioAlerts() {
+      audioAlertsEnabled = !audioAlertsEnabled;
+      const icon = document.getElementById('audio-icon');
+      const label = document.getElementById('audio-label');
+      if (audioAlertsEnabled) {
+        icon.className = 'fa-solid fa-volume-high';
+        icon.style.color = '#10b981';
+        label.textContent = 'Chime On';
+        playAlertChime();
+      } else {
+        icon.className = 'fa-solid fa-volume-xmark';
+        icon.style.color = '#94a3b8';
+        label.textContent = 'Muted';
+      }
+    }
+
+    // Modal helpers
+    function openModal(id) {
+      const el = document.getElementById(id);
+      if (el) el.style.display = 'flex';
+    }
+    function closeModal(id) {
+      const el = document.getElementById(id);
+      if (el) el.style.display = 'none';
+    }
+
+    function showFeedback(message, isSuccess = true) {
+      const banner = document.getElementById('action-feedback-banner');
+      if (!banner) return;
+      banner.style.display = 'block';
+      if (isSuccess) {
+        banner.style.background = 'rgba(16, 185, 129, 0.18)';
+        banner.style.border = '1px solid #10b981';
+        banner.style.color = '#10b981';
+        banner.innerHTML = `<i class="fa-solid fa-circle-check"></i> ${escapeHtml(message)}`;
+      } else {
+        banner.style.background = 'rgba(239, 68, 68, 0.18)';
+        banner.style.border = '1px solid #ef4444';
+        banner.style.color = '#ef4444';
+        banner.innerHTML = `<i class="fa-solid fa-triangle-exclamation"></i> ${escapeHtml(message)}`;
+      }
+      setTimeout(() => { banner.style.display = 'none'; }, 6000);
+    }
+
+    function dismissAlertCue() {
+      const cue = document.getElementById('police-alert-cue');
+      if (cue) cue.style.display = 'none';
+    }
+
+    // Fetch and render incidents
+    async function loadPoliceIncidents(isManual = false) {
+      const refreshBtn = document.getElementById('btn-refresh');
+      const refreshIcon = document.getElementById('refresh-icon');
+      const syncBadge = document.getElementById('sync-status-badge');
+      const syncText = document.getElementById('sync-status-text');
+      const lastSyncedEl = document.getElementById('last-synced-time');
+
+      if (isManual && refreshIcon) refreshIcon.classList.add('fa-spin');
+
       try {
         const response = await fetch('/api/police/incidents');
+        if (!response.ok) {
+          throw new Error(`Server returned HTTP ${response.status}`);
+        }
         const data = await response.json();
-
         policeIncidents = data.incidents || [];
+        const kpis = data.kpis || {};
 
-        // Update KPIs
-        let pending = 0, ack = 0, resp = 0, resolved = 0;
+        lastSuccessfulSync = new Date();
+
+        // Update Sync Status Bar
+        if (syncBadge && syncText) {
+          syncBadge.classList.remove('paused');
+          syncText.textContent = 'Live updates active';
+        }
+        if (lastSyncedEl) {
+          lastSyncedEl.textContent = `Last synced: ${lastSuccessfulSync.toLocaleTimeString()}`;
+        }
+
+        // Update KPIs with real computed numbers
+        document.getElementById('kpi-pending-count').textContent = kpis.pending_dispatch ?? 0;
+        document.getElementById('kpi-ack-count').textContent = kpis.acknowledged ?? 0;
+        document.getElementById('kpi-resp-count').textContent = kpis.patrol_responding ?? 0;
+        document.getElementById('kpi-resolved-count').textContent = kpis.incidents_resolved ?? 0;
+
+        // Check for new pending incidents to trigger audio/visual cue
+        let hasNewPending = false;
+        let latestNewIncident = null;
         policeIncidents.forEach(inc => {
-          const st = (inc.status || 'Pending').toLowerCase();
-          if (st === 'pending') pending++;
-          else if (st === 'acknowledged') ack++;
-          else if (st === 'responding') resp++;
-          else if (st === 'resolved') resolved++;
+          const st = inc.police_status || 'Pending Dispatch';
+          if (st === 'Pending Dispatch') {
+            if (!knownPendingIds.has(inc.id)) {
+              if (!isInitialLoad) {
+                hasNewPending = true;
+                latestNewIncident = inc;
+              }
+              knownPendingIds.add(inc.id);
+            }
+          }
         });
+        isInitialLoad = false;
 
-        document.getElementById('kpi-pending-count').textContent = pending;
-        document.getElementById('kpi-ack-count').textContent = ack;
-        document.getElementById('kpi-resp-count').textContent = resp;
-        document.getElementById('kpi-resolved-count').textContent = resolved;
+        if (hasNewPending && latestNewIncident) {
+          playAlertChime();
+          const cue = document.getElementById('police-alert-cue');
+          const cueText = document.getElementById('police-alert-cue-text');
+          if (cue && cueText) {
+            cueText.textContent = `New incident reported at ${latestNewIncident.location} (${latestNewIncident.elephant_count || 1} elephant(s)). Deploy roadblock immediately!`;
+            cue.style.display = 'flex';
+          }
+        }
 
         renderIncidentTable();
       } catch (err) {
-        console.error('Error loading police incidents:', err);
+        console.error('Error fetching police incidents:', err);
+        if (syncBadge && syncText) {
+          syncBadge.classList.add('paused');
+          syncText.textContent = 'Live updates paused (Connection error)';
+        }
+        renderErrorState(err.message);
+      } finally {
+        if (refreshIcon) refreshIcon.classList.remove('fa-spin');
       }
+    }
+
+    function manualRefresh() {
+      loadPoliceIncidents(true);
+    }
+
+    function renderErrorState(errMsg) {
+      const tbody = document.getElementById('police-incident-tbody');
+      if (!tbody) return;
+      tbody.innerHTML = `
+        <tr>
+          <td colspan="7" style="text-align: center; padding: 2.5rem; color: #ef4444;">
+            <i class="fa-solid fa-triangle-exclamation" style="font-size: 2rem; margin-bottom: 0.6rem;"></i>
+            <p style="font-weight: 700; font-size: 1rem; color: #fff;">Unable to load incidents</p>
+            <p style="font-size: 0.85rem; color: #94a3b8; margin: 0.35rem 0 1rem 0;">${escapeHtml(errMsg || 'Network or server communication failure')}</p>
+            <button onclick="manualRefresh()" style="padding: 0.45rem 1.1rem; background: #ef4444; border: none; color: #fff; border-radius: 6px; font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; gap: 0.4rem;">
+              <i class="fa-solid fa-rotate"></i> Retry
+            </button>
+          </td>
+        </tr>
+      `;
     }
 
     function renderIncidentTable() {
       const tbody = document.getElementById('police-incident-tbody');
       if (!tbody) return;
 
+      // Real honest empty state - ONLY when query succeeds and returns zero incidents
       if (!policeIncidents || policeIncidents.length === 0) {
         tbody.innerHTML = `
           <tr>
-            <td colspan="7" style="text-align: center; padding: 2.5rem; color: var(--text-muted);">
-              <i class="fa-solid fa-shield-check" style="font-size: 1.75rem; margin-bottom: 0.5rem; color: #10b981;"></i>
-              <p style="font-weight: 600;">No active incidents reported. All corridor sectors normal.</p>
+            <td colspan="7" style="text-align: center; padding: 3rem; color: var(--text-muted);">
+              <i class="fa-solid fa-shield-check" style="font-size: 2rem; margin-bottom: 0.6rem; color: #10b981;"></i>
+              <p style="font-weight: 700; font-size: 1.05rem; color: #fff;">No active incidents reported. All corridor sectors normal.</p>
+              <p style="font-size: 0.82rem; color: var(--text-dim); margin-top: 0.3rem;">Sensors and camera traps active along Bannerghatta fringe.</p>
             </td>
           </tr>
         `;
@@ -213,53 +507,98 @@
 
       let html = '';
       policeIncidents.forEach(inc => {
-        const st = inc.status || 'Pending';
+        const st = inc.police_status || 'Pending Dispatch';
         const stLower = st.toLowerCase();
-        
+
         let badgeClass = 'pending';
-        if (stLower === 'acknowledged') badgeClass = 'acknowledged';
-        else if (stLower === 'responding') badgeClass = 'responding';
-        else if (stLower === 'resolved') badgeClass = 'resolved';
+        let badgeIcon = 'fa-bell';
+        if (st === 'Acknowledged') {
+          badgeClass = 'acknowledged';
+          badgeIcon = 'fa-clipboard-check';
+        } else if (st === 'Patrol Responding') {
+          badgeClass = 'responding';
+          badgeIcon = 'fa-car-side';
+        } else if (st === 'Resolved') {
+          badgeClass = 'resolved';
+          badgeIcon = 'fa-circle-check';
+        }
+
+        // Contextual action button matching status lifecycle
+        let actionCellHtml = '';
+        if (st === 'Pending Dispatch') {
+          actionCellHtml = `
+            <button class="btn-police-action btn-ack" id="btn-act-${inc.id}" onclick="handleAcknowledgeAlert('${inc.id}')">
+              <i class="fa-solid fa-clipboard-check"></i> Acknowledge Alert
+            </button>
+          `;
+        } else if (st === 'Acknowledged') {
+          actionCellHtml = `
+            <button class="btn-police-action btn-dispatch" id="btn-act-${inc.id}" onclick="openDeployModal('${inc.id}', '${escapeHtml(inc.location)}')">
+              <i class="fa-solid fa-car-side"></i> Deploy Roadblock / Patrol
+            </button>
+          `;
+        } else if (st === 'Patrol Responding') {
+          actionCellHtml = `
+            <div style="display: flex; flex-direction: column; gap: 0.35rem;">
+              <button class="btn-police-action btn-resolve" id="btn-act-${inc.id}" onclick="openResolveModal('${inc.id}')">
+                <i class="fa-solid fa-circle-check"></i> Mark Incident Resolved
+              </button>
+              ${inc.patrol_unit ? `<span style="font-size: 0.74rem; color: #38bdf8;"><i class="fa-solid fa-car"></i> Unit: ${escapeHtml(inc.patrol_unit)}</span>` : ''}
+            </div>
+          `;
+        } else if (st === 'Resolved') {
+          actionCellHtml = `
+            <div>
+              <span style="display: inline-flex; align-items: center; gap: 0.35rem; color: #10b981; font-weight: 700; font-size: 0.8rem;">
+                <i class="fa-solid fa-check-double"></i> Resolved
+              </span>
+              ${inc.resolved_by ? `<div style="font-size: 0.72rem; color: var(--text-dim);">By: ${escapeHtml(inc.resolved_by)}</div>` : ''}
+            </div>
+          `;
+        }
 
         html += `
           <tr id="incident-row-${inc.id}">
             <td>
-              <span style="font-family: var(--font-mono); font-weight: 600; color: #38bdf8;">
-                #${inc.id ? String(inc.id).slice(0, 8) : 'INC-01'}
-              </span>
-            </td>
-            <td>
-              <div style="font-weight: 600; color: #fff;">${inc.time || '10:45:00'}</div>
-              <div style="font-size: 0.78rem; color: var(--text-dim);">${inc.date || 'Today'}</div>
-            </td>
-            <td>
-              <div style="font-weight: 600; color: #fff;"><i class="fa-solid fa-location-dot" style="color: #ef4444;"></i> ${inc.location || 'Anekal - Begihalli Border'}</div>
-              <div style="font-size: 0.78rem; color: var(--text-muted);">Nearby: ${inc.affected_area || 'Buthanahalli Village Fringe & State Highway 87'}</div>
-            </td>
-            <td>
-              <span class="node-badge alert" style="font-size: 0.78rem; padding: 0.2rem 0.5rem;">
-                <i class="fa-solid fa-paw"></i> ${inc.elephant_count || 1} Elephant(s)
-              </span>
-            </td>
-            <td>
-              <span style="font-family: var(--font-mono); color: #38bdf8; font-weight: 700;">
-                ${inc.confidence || '94.5'}%
-              </span>
-            </td>
-            <td>
-              <span class="status-badge-police ${badgeClass}" id="badge-${inc.id}">
-                ${st}
-              </span>
-            </td>
-            <td>
-              <div style="display: flex; gap: 0.4rem; align-items: center;">
-                <select class="action-select-status" onchange="updateIncidentStatus('${inc.id}', this.value)">
-                  <option value="Pending" ${st === 'Pending' ? 'selected' : ''}>Pending</option>
-                  <option value="Acknowledged" ${st === 'Acknowledged' ? 'selected' : ''}>Acknowledged</option>
-                  <option value="Responding" ${st === 'Responding' ? 'selected' : ''}>Responding</option>
-                  <option value="Resolved" ${st === 'Resolved' ? 'selected' : ''}>Resolved</option>
-                </select>
+              <div style="display: flex; align-items: center; gap: 0.4rem;">
+                <span style="font-family: var(--font-mono); font-weight: 700; color: #38bdf8;">
+                  #${escapeHtml(inc.id)}
+                </span>
+                <button class="btn-police-action btn-audit" title="View Audit Trail" onclick="openAuditModal('${inc.id}')">
+                  <i class="fa-solid fa-timeline"></i>
+                </button>
               </div>
+            </td>
+            <td>
+              <div style="font-weight: 600; color: #fff;">${escapeHtml(inc.time)}</div>
+              <div style="font-size: 0.78rem; color: var(--text-dim);">${escapeHtml(inc.date)}</div>
+            </td>
+            <td>
+              <div style="font-weight: 600; color: #fff;">
+                <i class="fa-solid fa-location-dot" style="color: #ef4444; margin-right: 0.25rem;"></i>
+                ${escapeHtml(inc.location)}
+              </div>
+              <div style="font-size: 0.78rem; color: var(--text-muted); margin-top: 0.15rem;">
+                <i class="fa-solid fa-road" style="color: #94a3b8; font-size: 0.7rem;"></i> Sector: ${escapeHtml(inc.affected_area)}
+              </div>
+            </td>
+            <td>
+              <span class="node-badge alert" style="font-size: 0.8rem; padding: 0.25rem 0.6rem;">
+                <i class="fa-solid fa-paw"></i> ${inc.elephant_count || 1} Elephant${(inc.elephant_count || 1) > 1 ? 's' : ''}
+              </span>
+            </td>
+            <td>
+              <span style="font-family: var(--font-mono); color: #38bdf8; font-weight: 700; font-size: 0.95rem;">
+                ${inc.confidence}%
+              </span>
+            </td>
+            <td>
+              <span class="status-badge-police ${badgeClass}">
+                <i class="fa-solid ${badgeIcon}"></i> ${st}
+              </span>
+            </td>
+            <td>
+              ${actionCellHtml}
             </td>
           </tr>
         `;
@@ -268,31 +607,176 @@
       tbody.innerHTML = html;
     }
 
-    async function updateIncidentStatus(incidentId, newStatus) {
+    // Action: Acknowledge Alert
+    async function handleAcknowledgeAlert(incidentId) {
+      const btn = document.getElementById(`btn-act-${incidentId}`);
+      if (btn) {
+        btn.disabled = true;
+        btn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> Acknowledging...`;
+      }
+
       try {
-        const response = await fetch('/api/police/update-incident-status', {
+        const resp = await fetch('/api/police/update-incident-status', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             incident_id: incidentId,
-            status: newStatus
+            status: 'Acknowledged'
           })
         });
 
-        const data = await response.json();
-        if (response.ok && data.success) {
-          // Update local state and re-render
-          const target = policeIncidents.find(i => String(i.id) === String(incidentId));
-          if (target) {
-            target.status = newStatus;
-          }
+        const data = await resp.json();
+        if (resp.ok && data.success) {
+          showFeedback(`Alert #${incidentId} acknowledged. Ready to dispatch patrol roadblock.`, true);
           loadPoliceIncidents();
         } else {
-          alert('Error updating status: ' + (data.error || 'Server error'));
+          showFeedback(data.error || 'Failed to acknowledge alert.', false);
+          if (btn) {
+            btn.disabled = false;
+            btn.innerHTML = `<i class="fa-solid fa-clipboard-check"></i> Acknowledge Alert`;
+          }
         }
       } catch (err) {
-        console.error('Error updating status:', err);
+        showFeedback(`Network error: ${err.message}`, false);
+        if (btn) {
+          btn.disabled = false;
+          btn.innerHTML = `<i class="fa-solid fa-clipboard-check"></i> Acknowledge Alert`;
+        }
       }
+    }
+
+    // Action: Open Deploy Modal
+    function openDeployModal(incidentId, locationStr) {
+      activeTargetIncidentId = incidentId;
+      document.getElementById('deploy-unit-input').value = 'Patrol Van 1 (Bannerghatta Beat)';
+      document.getElementById('deploy-loc-preview').value = locationStr || 'Fringe Corridor Road';
+      openModal('modal-deploy');
+      document.getElementById('deploy-unit-input').focus();
+    }
+
+    // Action: Submit Deploy Patrol
+    async function submitPatrolDeployment() {
+      if (!activeTargetIncidentId) return;
+      const unitName = (document.getElementById('deploy-unit-input').value || '').trim();
+      if (!unitName) {
+        alert('Please enter a patrol unit or beat name.');
+        return;
+      }
+
+      const submitBtn = document.getElementById('btn-confirm-deploy');
+      submitBtn.disabled = true;
+      submitBtn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> Deploying...`;
+
+      try {
+        const resp = await fetch('/api/police/update-incident-status', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            incident_id: activeTargetIncidentId,
+            status: 'Patrol Responding',
+            patrol_unit: unitName
+          })
+        });
+
+        const data = await resp.json();
+        if (resp.ok && data.success) {
+          closeModal('modal-deploy');
+          showFeedback(`Patrol unit '${unitName}' deployed to incident #${activeTargetIncidentId}.`, true);
+          loadPoliceIncidents();
+        } else {
+          alert(`Error: ${data.error || 'Server rejected deployment'}`);
+        }
+      } catch (e) {
+        alert(`Error communicating with dispatch server: ${e.message}`);
+      } finally {
+        submitBtn.disabled = false;
+        submitBtn.innerHTML = `<i class="fa-solid fa-paper-plane"></i> Confirm Deployment`;
+      }
+    }
+
+    // Action: Open Resolve Modal
+    function openResolveModal(incidentId) {
+      activeTargetIncidentId = incidentId;
+      document.getElementById('resolve-notes-input').value = '';
+      openModal('modal-resolve');
+      document.getElementById('resolve-notes-input').focus();
+    }
+
+    // Action: Submit Resolution
+    async function submitResolution() {
+      if (!activeTargetIncidentId) return;
+      const notes = (document.getElementById('resolve-notes-input').value || '').trim();
+
+      const submitBtn = document.getElementById('btn-confirm-resolve');
+      submitBtn.disabled = true;
+      submitBtn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> Resolving...`;
+
+      try {
+        const resp = await fetch('/api/police/update-incident-status', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            incident_id: activeTargetIncidentId,
+            status: 'Resolved',
+            notes: notes
+          })
+        });
+
+        const data = await resp.json();
+        if (resp.ok && data.success) {
+          closeModal('modal-resolve');
+          showFeedback(`Incident #${activeTargetIncidentId} marked resolved.`, true);
+          loadPoliceIncidents();
+        } else {
+          alert(`Error: ${data.error || 'Failed to resolve incident'}`);
+        }
+      } catch (e) {
+        alert(`Error: ${e.message}`);
+      } finally {
+        submitBtn.disabled = false;
+        submitBtn.innerHTML = `<i class="fa-solid fa-check-double"></i> Confirm Resolution`;
+      }
+    }
+
+    // View Audit Trail Modal
+    function openAuditModal(incidentId) {
+      const inc = policeIncidents.find(i => String(i.id) === String(incidentId));
+      if (!inc) return;
+
+      const container = document.getElementById('audit-trail-container');
+      const logs = inc.audit_log || [];
+
+      if (logs.length === 0) {
+        container.innerHTML = `<p style="color: var(--text-muted); font-size: 0.85rem;">No audit logs recorded for this event.</p>`;
+      } else {
+        let html = '<div style="display: flex; flex-direction: column; gap: 0.85rem;">';
+        logs.forEach(log => {
+          html += `
+            <div style="background: rgba(7, 12, 20, 0.7); border-left: 3px solid #38bdf8; padding: 0.75rem 1rem; border-radius: 4px;">
+              <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.25rem;">
+                <span style="font-weight: 700; color: #fff; font-size: 0.85rem;">${escapeHtml(log.action)}</span>
+                <span style="font-size: 0.75rem; color: var(--text-dim);">${escapeHtml(log.timestamp)}</span>
+              </div>
+              <div style="font-size: 0.78rem; color: #38bdf8; margin-bottom: 0.2rem;">By: ${escapeHtml(log.by)}</div>
+              <div style="font-size: 0.8rem; color: var(--text-muted);">${escapeHtml(log.details || '')}</div>
+            </div>
+          `;
+        });
+        html += '</div>';
+        container.innerHTML = html;
+      }
+
+      openModal('modal-audit');
+    }
+
+    function escapeHtml(str) {
+      if (!str) return '';
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
     }
 
     async function handleLogout() {
@@ -305,9 +789,12 @@
       }
     }
 
+    // Initialize on page load and start periodic sync polling (every 10 seconds)
     document.addEventListener('DOMContentLoaded', () => {
       loadPoliceIncidents();
-      setInterval(loadPoliceIncidents, 4000);
+      pollInterval = setInterval(() => {
+        loadPoliceIncidents(false);
+      }, 10000);
     });
   </script>
 </body>

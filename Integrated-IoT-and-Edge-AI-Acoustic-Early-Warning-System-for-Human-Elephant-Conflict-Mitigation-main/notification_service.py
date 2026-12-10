@@ -461,6 +461,28 @@ class NotificationService:
             except Exception as e:
                 print(f"Notice loading local_detections for alert history: {e}")
 
+            # 4. Enrich alert history with live police dispatch status from shared incident store
+            try:
+                inc_store_file = os.path.join(base_dir, 'incident_records.json')
+                if os.path.exists(inc_store_file) and os.path.getsize(inc_store_file) > 0:
+                    with open(inc_store_file, 'r', encoding='utf-8') as f:
+                        inc_overrides = json.load(f)
+                    for item in combined_history:
+                        evt_id = str(item.get('event_id') or item.get('alert_id') or '')
+                        # Check direct key match or sub-key match
+                        matched_ov = None
+                        for k, ov in inc_overrides.items():
+                            if k in evt_id or evt_id in k or (item.get('timestamp') and item['timestamp'][:16] in str(ov.get('audit_log', ''))):
+                                matched_ov = ov
+                                break
+                        if matched_ov:
+                            item['police_status'] = matched_ov.get('police_status')
+                            item['patrol_unit'] = matched_ov.get('patrol_unit')
+                            item['acknowledged_by'] = matched_ov.get('acknowledged_by')
+                            item['police_notes'] = matched_ov.get('police_notes')
+            except Exception as e:
+                pass
+
             # Sort descending by timestamp (newest first)
             def _extract_ts(item):
                 val = item.get('timestamp') or item.get('created_at') or ''

@@ -1,0 +1,51 @@
+{
+  "INC-190532": {
+    "police_status": "Acknowledged",
+    "acknowledged_by": "Sub-Inspector K. Vijay (Bannerghatta PS)",
+    "acknowledged_at": "2026-10-29T07:13:39.662186",
+    "audit_log": [
+      {
+        "action": "Detected",
+        "by": "ESP32-NODE-01",
+        "timestamp": "2026-10-28T19:05:32.000151+05:30",
+        "details": "Elephant detected (Count: 2, Confidence: 94.0%)"
+      },
+      {
+        "action": "Acknowledged",
+        "by": "Sub-Inspector K. Vijay (Bannerghatta PS)",
+        "timestamp": "2026-10-29T06:49:52.180417",
+        "details": "Officer Sub-Inspector K. Vijay (Bannerghatta PS) acknowledged incident terminal alert"
+      },
+      {
+        "action": "Patrol Responding",
+        "by": "Sub-Inspector K. Vijay (Bannerghatta PS)",
+        "timestamp": "2026-10-29T06:49:52.225165",
+        "details": "Dispatched unit 'Patrol Van 1 (Bannerghatta Beat)' for corridor roadblock and traffic halt"
+      },
+      {
+        "action": "Resolved",
+        "by": "Sub-Inspector K. Vijay (Bannerghatta PS)",
+        "timestamp": "2026-10-29T06:49:52.248305",
+        "details": "Incident marked resolved by Sub-Inspector K. Vijay (Bannerghatta PS). Note: Elephants crossed state highway into core compartment 2A. Highway traffic resumed safely."
+      },
+      {
+        "action": "Forest Verified & Police Notified",
+        "by": "Dr. Ramesh Kumar (Range Forest Officer)",
+        "timestamp": "2026-10-29T06:49:52.370940",
+        "details": "Range Forest Officer confirmed elephant presence and flagged police corridor dispatch"
+      },
+      {
+        "action": "Acknowledged",
+        "by": "Sub-Inspector K. Vijay (Bannerghatta PS)",
+        "timestamp": "2026-10-29T07:13:39.662186",
+        "details": "Officer Sub-Inspector K. Vijay (Bannerghatta PS) acknowledged incident terminal alert"
+      }
+    ],
+    "patrol_unit": "Patrol Van 1 (Bannerghatta Beat)",
+    "patrol_dispatched_at": "2026-10-29T06:49:52.225165",
+    "resolved_by": "Sub-Inspector K. Vijay (Bannerghatta PS)",
+    "resolved_at": "2026-10-29T06:49:52.248305",
+    "police_notes": "Elephants crossed state highway into core compartment 2A. Highway traffic resumed safely.",
+    "status": "Forest Verified"
+  }
+}

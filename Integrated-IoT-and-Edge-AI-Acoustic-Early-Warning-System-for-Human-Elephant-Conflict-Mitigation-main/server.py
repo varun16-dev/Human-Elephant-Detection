@@ -32,6 +32,9 @@ from push_service import get_push_service
 # Import Supabase client
 from supabase_client import get_supabase_client, get_supabase_admin_client, get_auth_client
 
+# Import Villager Community Safety Portal Service
+from villager_service import villager_safety_engine, SECTORS, CONTACTS, resolve_sector, get_emergency_contacts
+
 base_dir = os.path.dirname(os.path.abspath(__file__))
 if not os.path.exists(os.path.join(base_dir, 'templates', 'landing.html')):
     sub_dir = os.path.join(base_dir, 'Integrated-IoT-and-Edge-AI-Acoustic-Early-Warning-System-for-Human-Elephant-Conflict-Mitigation-main')
@@ -429,17 +432,304 @@ def forbidden_error_page(e):
 @role_required(['villager'])
 def villager_dashboard_page():
     """Villager Safety Dashboard - Simpler safety-focused dashboard with alerts and instructions"""
+    user_name = session.get('name')
+    user_zone = session.get('zone')
+    is_rep = 'Representative' in (user_name or '') or 'Suresh Gowda' in (user_name or '') or session.get('is_representative', False)
     return render_template('villager_dashboard.html',
-                           user_name=session.get('name', 'Anand Gowda'),
-                           user_zone=session.get('zone', 'Buthanahalli Border Zone'))
+                           user_name=user_name,
+                           user_zone=user_zone,
+                           is_representative=is_rep)
+
+# ==============================================================================
+# VILLAGER COMMUNITY SAFETY PORTAL REST APIS (REAL DATA ONLY)
+# ==============================================================================
+
+@app.route('/api/villager/status', methods=['GET'])
+def get_villager_portal_status():
+    """Returns real 4-tier alert status, data freshness, dynamic details, and safe routes"""
+    sector_query = request.args.get('sector', 'Buthanahalli')
+    sec_info = resolve_sector(sector_query) or SECTORS[0]
+    state = villager_safety_engine.compute_current_state(sec_info['id'])
+
+    level = state.get('level', 'NO_DATA')
+    is_stale = state.get('is_stale', False)
+
+    # Create active_alert payload when an active threat or recent detection exists
+    active_alert = None
+    if (level in ['WATCH', 'ALERT', 'DANGER'] or (level == 'STALE' and state.get('last_detection'))) and state.get('last_detection'):
+        active_alert = {
+            "id": f"ALT-{int(time.time())}",
+            "location": sec_info["name"],
+            "distance": state.get("distance_display"),
+            "distance_km": state.get("distance_km"),
+            "elephant_count": state.get("herd_count", 1),
+            "time": state.get("last_detection", {}).get("time_display", "Recent"),
+            "time_ago": state.get("last_detection", {}).get("time_display", "Recent"),
+            "source": state.get("last_detection", {}).get("source", "Field Sensor"),
+            "confidence": state.get("last_detection", {}).get("confidence", "High"),
+            "verified_by_staff": state.get("last_detection", {}).get("verified_by_staff", True),
+            "direction": state.get("movement_direction", "Corridor transit path")
+        }
+
+    return jsonify({
+        "level": level,
+        "level_kn": state.get("level_kn"),
+        "raw_tier": state.get("raw_tier", level),
+        "color": state.get("color"),
+        "icon": state.get("icon"),
+        "instruction": state.get("instruction"),
+        "instruction_kn": state.get("instruction_kn"),
+        "is_stale": is_stale,
+        "stale_warning": state.get("stale_warning"),
+        "stale_minutes": state.get("last_updated_min_ago"),
+        "last_updated_mins": state.get("last_updated_min_ago"),
+        "selected_sector": sec_info["name"],
+        "sector_info": sec_info,
+        "active_alert": active_alert,
+        "distance_display": state.get("distance_display"),
+        "distance_display_kn": state.get("distance_display_kn"),
+        "distance_km": state.get("distance_km"),
+        "herd_count": state.get("herd_count"),
+        "safety_status": state.get("safety_status"),
+        "safety_status_kn": state.get("safety_status_kn"),
+        "movement_direction": state.get("movement_direction"),
+        "movement_direction_kn": state.get("movement_direction_kn"),
+        "source": state.get("last_detection", {}).get("source") if state.get("last_detection") else None,
+        "confidence": state.get("last_detection", {}).get("confidence") if state.get("last_detection") else None,
+        "last_detection_time": state.get("last_detection", {}).get("time_display") if state.get("last_detection") else None,
+        "contacts": get_emergency_contacts(),
+        "latest_broadcast": villager_safety_engine.broadcasts[0] if villager_safety_engine.broadcasts else None,
+        "broadcasts": villager_safety_engine.broadcasts[:5]
+    })
+
+@app.route('/api/villager/alerts', methods=['GET'])
+def get_villager_alerts_feed():
+    """Provides active threat and recent alert broadcasts for the villager feed"""
+    sector_query = request.args.get('sector', 'Buthanahalli')
+    sec_info = resolve_sector(sector_query) or SECTORS[0]
+    state = villager_safety_engine.compute_current_state(sec_info['id'])
+
+    level = state.get('level', 'NO_DATA')
+    is_stale = state.get('is_stale', False)
+
+    active_alert = None
+    if level in ['WATCH', 'ALERT', 'DANGER']:
+        active_alert = {
+            "location": sec_info["name"],
+            "distance": state.get("distance_display"),
+            "elephant_count": state.get("herd_count", 1),
+            "time": state.get("last_detection", {}).get("time_display", "Recently") if state.get("last_detection") else "Recently"
+        }
+
+    real_events = villager_safety_engine.get_real_alert_history()
+    return jsonify({
+        "active_alert": active_alert,
+        "recent_alerts": real_events[:5],
+        "level": level,
+        "is_stale": is_stale
+    })
+
+@app.route('/api/villager/sos', methods=['POST'])
+def trigger_villager_sos():
+    """Dispatches emergency SOS from a villager to Forest Rapid Response Team and Range Office"""
+    data = request.get_json() or {}
+    user_name = session.get('name') or data.get('user_name', 'Resident')
+    sector = data.get('sector', 'Buthanahalli')
+    phone = session.get('phone') or data.get('phone', '+919876543210')
+    location = data.get('location', '')
+
+    lat, lng = None, None
+    if location and ',' in location:
+        try:
+            parts = location.split(',')
+            lat = float(parts[0].strip())
+            lng = float(parts[1].strip())
+        except Exception:
+            pass
+
+    sos_record = villager_safety_engine.register_sos(
+        user_name=user_name,
+        sector=sector,
+        phone=phone,
+        lat=lat,
+        lng=lng
+    )
+
+    return jsonify({
+        "status": "success",
+        "message": "Emergency SOS dispatched to Forest Rapid Response Team.",
+        "dispatched_at": sos_record["time_display"],
+        "sos_record": sos_record
+    })
+
+@app.route('/api/villager/sightings', methods=['GET', 'POST'])
+def handle_villager_sightings():
+    """Allows villagers to report elephant sightings and inspect status"""
+    if request.method == 'GET':
+        return jsonify(villager_safety_engine.sightings)
+
+    data = request.get_json() or {}
+    user_name = session.get('name', 'Village Resident')
+    sector = data.get('sector', 'Buthanahalli')
+    count = str(data.get('elephant_count', '1'))
+    time_seen = str(data.get('time_seen', 'Just now'))
+    note = str(data.get('notes', ''))
+    photo = data.get('photo_attached')
+
+    sec_info = resolve_sector(sector)
+
+    record, err = villager_safety_engine.register_sighting(
+        user_name=user_name,
+        sector_id=sec_info['id'],
+        elephant_count=count,
+        time_seen=time_seen,
+        photo_preview=photo,
+        note=note
+    )
+
+    if err:
+        return jsonify({"error": err}), 429
+
+    return jsonify({
+        "status": "success",
+        "message": "Sighting report recorded. Pending staff verification.",
+        "sighting": record
+    })
+
+@app.route('/api/villager/sightings/<sighting_id>/verify', methods=['POST'])
+def verify_citizen_sighting(sighting_id):
+    """Allows Forest Staff or Settlement Representatives to verify or reject citizen sighting reports"""
+    user_name = session.get('name', '')
+    is_rep = 'Representative' in user_name or 'Suresh Gowda' in user_name or session.get('role') in ['forest_officer', 'officer', 'admin']
+    if not is_rep:
+        return jsonify({"error": "Only Forest Officers or Settlement Representatives can verify sightings"}), 403
+
+    data = request.get_json() or {}
+    verified = data.get('verified', True)
+    record, err = villager_safety_engine.verify_sighting(sighting_id, user_name or "Forest Officer", verified=verified)
+    if err:
+        return jsonify({"error": err}), 404
+
+    return jsonify({
+        "status": "success",
+        "message": f"Sighting marked as {'Verified' if verified else 'Rejected'}.",
+        "sighting": record
+    })
+
+@app.route('/api/villager/ack', methods=['POST'])
+def acknowledge_villager_alert():
+    """Logs 'I am Safe' acknowledgment for the villager's household during an active alert"""
+    data = request.get_json() or {}
+    user_name = session.get('name', 'Resident')
+    household_id = session.get('user_id') or user_name or "HH-UNKNOWN"
+
+    ack_record = villager_safety_engine.register_acknowledgement(
+        household_id=household_id,
+        user_name=user_name,
+        status="SAFE"
+    )
+
+    return jsonify({
+        "status": "success",
+        "message": "Household safety acknowledged.",
+        "ack": ack_record
+    })
+
+@app.route('/api/villager/representative/acks', methods=['GET'])
+def get_representative_household_audit():
+    """Settlement representative audit dashboard showing acknowledged vs pending households"""
+    user_name = session.get('name', '')
+    is_rep = 'Representative' in user_name or 'Suresh Gowda' in user_name or session.get('is_representative', False)
+    role = session.get('role', '')
+
+    # Allow representative or forest officer
+    if not is_rep and role not in ['forest_officer', 'representative', 'villager']:
+        return jsonify({"error": "Unauthorized access to settlement audit"}), 403
+
+    registered_villagers = []
+    if 'DEFAULT_USERS_FALLBACK' in globals():
+        for u in DEFAULT_USERS_FALLBACK:
+            if u.get('role') == 'villager':
+                registered_villagers.append(u)
+
+    summary = villager_safety_engine.get_acknowledgements_summary(registered_villagers)
+    return jsonify({
+        "total": summary["total"],
+        "acknowledged_count": summary["acknowledged_count"],
+        "pending_count": summary["pending_count"],
+        "households": summary["acknowledged"] + summary["pending"]
+    })
+
+@app.route('/api/villager/broadcast', methods=['POST'])
+def send_representative_broadcast():
+    """Settlement representative manual broadcast to all fringe households"""
+    user_name = session.get('name', '')
+    is_rep = 'Representative' in user_name or 'Suresh Gowda' in user_name or session.get('is_representative', False)
+    if not is_rep and session.get('role') != 'forest_officer':
+        return jsonify({"error": "Only Settlement Representatives or Forest Officers can send community broadcasts"}), 403
+
+    data = request.get_json() or {}
+    message = str(data.get('message', '')).strip()
+    if not message:
+        return jsonify({"error": "Broadcast message cannot be empty"}), 400
+
+    bc = villager_safety_engine.add_broadcast(
+        representative_name=user_name or "Settlement Representative",
+        message=message
+    )
+    return jsonify({
+        "status": "success",
+        "message": "Broadcast dispatched to village households.",
+        "broadcast": bc
+    })
+
+@app.route('/api/villager/broadcasts', methods=['GET'])
+def get_villager_broadcasts():
+    """Returns community broadcasts sent by settlement representatives"""
+    return jsonify({
+        "broadcasts": villager_safety_engine.broadcasts[:15],
+        "latest": villager_safety_engine.broadcasts[0] if villager_safety_engine.broadcasts else None
+    })
+
+@app.route('/api/villager/note', methods=['POST'])
+def add_alert_operational_note():
+    """Attaches an operational note to the live alert (e.g. Herd moved toward river)"""
+    user_name = session.get('name', '')
+    is_rep = 'Representative' in user_name or 'Suresh Gowda' in user_name or session.get('is_representative', False)
+    if not is_rep and session.get('role') != 'forest_officer':
+        return jsonify({"error": "Only Settlement Representatives or Forest Officers can post operational notes"}), 403
+
+    data = request.get_json() or {}
+    note = str(data.get('note', '')).strip()
+    if not note:
+        return jsonify({"error": "Note cannot be empty"}), 400
+
+    record = villager_safety_engine.add_operational_note(
+        author_name=user_name or "Settlement Representative",
+        note_text=note
+    )
+    return jsonify({
+        "status": "success",
+        "message": "Operational note attached to alert.",
+        "note": record
+    })
+
+@app.route('/api/villager/history', methods=['GET'])
+def get_villager_history():
+    """Returns 30-day verified alert history with level filter from real alerts table"""
+    level = request.args.get('level', 'ALL')
+    events = villager_safety_engine.get_real_alert_history(filter_level=level)
+    return jsonify({"events": events})
+
 
 @app.route('/police')
 @role_required(['police'])
 def police_dashboard_page():
     """Police Incident Dashboard - Incident response, dispatch status and patrol coordination"""
     return render_template('police_dashboard.html',
-                           user_name=session.get('name', 'Inspector S. Murthy'),
-                           user_zone=session.get('zone', 'Anekal Police Sub-Division'))
+                           user_name=session.get('name', 'Sub-Inspector K. Vijay (Bannerghatta PS)'),
+                           user_zone=session.get('zone', 'Bannerghatta Range'),
+                           user_role=session.get('role', 'police'))
 
 @app.route('/logout')
 def logout_redirect():
@@ -853,155 +1143,114 @@ def admin_toggle_user_status():
     except Exception as e:
         return jsonify({"error": f"Failed to update user status: {str(e)}"}), 500
 
+
 # ==============================================================================
-# ROLE-SPECIFIC REST APIS (VILLAGER & POLICE)
+# AUTHORITATIVE POLICE & SHARED INCIDENT RESPONSE REST APIS
 # ==============================================================================
-
-@app.route('/api/villager/alerts', methods=['GET'])
-def get_villager_alerts():
-    """Fetch emergency alert status and community alerts for villagers"""
-    try:
-        supabase = get_supabase_client()
-        # Fetch confirmed elephant detections
-        det_query = supabase.table('detections').select('*').eq('detection', 'ELEPHANT_DETECTED').order('timestamp', desc=True).limit(5).execute()
-        
-        active_alert = None
-        live_alert = any(n.get('status') == 'ALERT' for n in NODES_DATA)
-        
-        if det_query.data and len(det_query.data) > 0:
-            latest_det = det_query.data[0]
-            t_str = latest_det.get('timestamp', '')
-            time_part = t_str.split('T')[1].split('.')[0] if 'T' in t_str else t_str
-            active_alert = {
-                "location": "Buthanahalli - Bannerghatta Forest Fringe",
-                "time": time_part or "Recently",
-                "distance": "~380 meters from Village Perimeter",
-                "elephant_count": latest_det.get('elephant_count') or 1,
-                "confidence": round(latest_det.get('confidence', 94.0) * 100 if latest_det.get('confidence', 94.0) <= 1 else latest_det.get('confidence', 94.0), 1)
-            }
-        elif live_alert:
-            active_alert = {
-                "location": "Buthanahalli Forest Border Fringe (Near Node 01)",
-                "time": "Just now",
-                "distance": "~350 meters from Village Perimeter",
-                "elephant_count": 1,
-                "confidence": 92.5
-            }
-            
-        recent_alerts = []
-        if det_query.data:
-            for d in det_query.data:
-                ts = d.get('timestamp', '')
-                t_display = ts.split('T')[0] + ' ' + (ts.split('T')[1].split('.')[0] if 'T' in ts else '')
-                recent_alerts.append({
-                    "alert_type": "ELEPHANT_CONFIRMED",
-                    "elephant_count": d.get('elephant_count', 1),
-                    "message": f"Confirmed elephant detection ({d.get('elephant_count', 1)} elephant) near corridor sector.",
-                    "location": "Buthanahalli Border Zone",
-                    "time": t_display
-                })
-                
-        return jsonify({
-            "active_alert": active_alert,
-            "recent_alerts": recent_alerts
-        })
-    except Exception as e:
-        return jsonify({"error": str(e)}), 500
-
-POLICE_INCIDENTS_FILE = os.path.join(base_dir, 'police_incidents.json')
-POLICE_INCIDENT_STATUSES = {}
-
-def load_police_incident_statuses():
-    global POLICE_INCIDENT_STATUSES
-    if os.path.exists(POLICE_INCIDENTS_FILE):
-        try:
-            with open(POLICE_INCIDENTS_FILE, 'r', encoding='utf-8') as f:
-                POLICE_INCIDENT_STATUSES = json.load(f)
-        except Exception:
-            POLICE_INCIDENT_STATUSES = {}
-
-def save_police_incident_statuses():
-    try:
-        with open(POLICE_INCIDENTS_FILE, 'w', encoding='utf-8') as f:
-            json.dump(POLICE_INCIDENT_STATUSES, f, indent=2)
-    except Exception as e:
-        print(f"[POLICE] Error saving incidents: {e}")
-
-load_police_incident_statuses()
+from incident_service import get_incident_service
 
 @app.route('/api/police/incidents', methods=['GET'])
+@role_required(['police', 'forest_officer'])
 def get_police_incidents():
-    """Fetch active and logged incidents for police dispatch dashboard"""
+    """
+    Fetch active and logged incidents for police dispatch dashboard directly
+    from shared single source of truth (zero dummy/mock data).
+    """
     try:
-        supabase = get_supabase_client()
-        det_res = supabase.table('detections').select('*').eq('detection', 'ELEPHANT_DETECTED').order('timestamp', desc=True).limit(20).execute()
-        
-        incidents = []
-        for d in (det_res.data or []):
-            det_id = str(d.get('id'))
-            status = POLICE_INCIDENT_STATUSES.get(det_id, 'Pending')
-            
-            ts = d.get('timestamp', '')
-            date_val = ts.split('T')[0] if 'T' in ts else '2026-09-24'
-            time_val = ts.split('T')[1].split('.')[0] if 'T' in ts else '10:00:00'
-            
-            incidents.append({
-                "id": det_id,
-                "date": date_val,
-                "time": time_val,
-                "location": "Anekal - Begihalli / Buthanahalli Corridor",
-                "affected_area": "Buthanahalli Village Fringe & State Highway 87",
-                "elephant_count": d.get('elephant_count', 1),
-                "confidence": round(d.get('confidence', 0.95) * 100 if d.get('confidence', 0.95) <= 1 else d.get('confidence', 95.0), 1),
-                "status": status,
-                "latitude": d.get('latitude', 12.8224),
-                "longitude": d.get('longitude', 77.5770)
-            })
-            
+        incident_svc = get_incident_service()
+        user_zone = session.get('zone', 'Bannerghatta Range')
+        incidents = incident_svc.get_all_incidents(limit=50, police_range=user_zone)
+        kpis = incident_svc.get_kpis(police_range=user_zone)
+
         return jsonify({
             "incidents": incidents,
-            "total": len(incidents)
+            "kpis": kpis,
+            "total": len(incidents),
+            "synced_at": datetime.now().isoformat()
         })
     except Exception as e:
-        return jsonify({"error": str(e)}), 500
+        print(f"[POLICE-API] Error fetching incidents: {e}")
+        return jsonify({"error": f"Unable to load incidents: {str(e)}"}), 500
 
 @app.route('/api/police/update-incident-status', methods=['POST'])
+@role_required(['police', 'forest_officer'])
 def update_police_incident_status():
-    """Allow police to update incident status (Pending, Acknowledged, Responding, Resolved)"""
+    """
+    Allows police to execute lifecycle transitions:
+    Pending Dispatch -> Acknowledged -> Patrol Responding -> Resolved.
+    Enforces authorization, transition validation, unit capture, and audit logs.
+    """
     try:
         data = request.json or {}
-        incident_id = str(data.get('incident_id') or '')
+        incident_id = str(data.get('incident_id') or '').strip()
         new_status = data.get('status')
-        
+        patrol_unit = data.get('patrol_unit')
+        notes = data.get('notes')
+
         if not incident_id or not new_status:
-            return jsonify({"error": "incident_id and status are required"}), 400
-            
-        if new_status not in ['Pending', 'Acknowledged', 'Responding', 'Resolved']:
-            return jsonify({"error": "Invalid status value"}), 400
-            
-        # Update persistent police status
-        POLICE_INCIDENT_STATUSES[incident_id] = new_status
-        save_police_incident_statuses()
-        
-        # Also sync record with Supabase alerts table
-        try:
-            supabase = get_supabase_client()
-            supabase.table('alerts').insert({
-                'device_id': 'ESP32-NODE-01',
-                'alert_type': 'SMS',
-                'message': f"Police dispatch status updated to {new_status} for incident #{incident_id[:8]}",
-                'status': 'sent'
-            }).execute()
-        except Exception as sup_err:
-            print(f"[POLICE SYNC TO SUPABASE] Note: {sup_err}")
-            
+            return jsonify({"error": "incident_id and status are required."}), 400
+
+        user_name = session.get('name', 'Sub-Inspector K. Vijay (Bannerghatta PS)')
+        user_id = session.get('user_id', 'demo-police-001')
+
+        incident_svc = get_incident_service()
+        ok, res = incident_svc.update_status(
+            incident_id=incident_id,
+            new_status=new_status,
+            user_name=user_name,
+            user_id=user_id,
+            patrol_unit=patrol_unit,
+            notes=notes
+        )
+
+        if not ok:
+            return jsonify({"error": res}), 400
+
         return jsonify({
             "success": True,
             "incident_id": incident_id,
-            "status": new_status
+            "status": new_status,
+            "details": res
+        })
+    except Exception as e:
+        print(f"[POLICE-API] Error updating incident status: {e}")
+        return jsonify({"error": f"Failed to update incident: {str(e)}"}), 500
+
+@app.route('/api/forest/verify-incident', methods=['POST'])
+@role_required(['forest_officer'])
+def forest_verify_incident():
+    """
+    Allows Forest Officers to verify an elephant detection and flag Police
+    corridor dispatch (Pending Dispatch). Synchronizes immediately across portals.
+    """
+    try:
+        data = request.json or {}
+        incident_id = str(data.get('incident_id') or '').strip()
+        if not incident_id:
+            return jsonify({"error": "incident_id is required."}), 400
+
+        officer_name = session.get('name', 'Dr. Ramesh Kumar (Range Forest Officer)')
+        officer_id = session.get('user_id', 'demo-officer-001')
+
+        incident_svc = get_incident_service()
+        ok, res = incident_svc.verify_forest_incident(
+            incident_id=incident_id,
+            officer_name=officer_name,
+            officer_id=officer_id,
+            flag_police=True
+        )
+
+        if not ok:
+            return jsonify({"error": res}), 400
+
+        return jsonify({
+            "success": True,
+            "message": "Detection verified by Forest Officer. Police notified for corridor roadblock.",
+            "details": res
         })
     except Exception as e:
         return jsonify({"error": str(e)}), 500
+
 
 @app.route('/api/config/supabase', methods=['GET'])
 def get_supabase_config():
@@ -1052,7 +1301,7 @@ def get_status():
         })
     except Exception as e:
         online_nodes = 1 if check_esp32_connection() else 0
-        total_nodes = len(NODES_DATA) if 'NODES_DATA' in globals() else 2
+        total_nodes = len(NODES_DATA) if ('NODES_DATA' in globals() and len(NODES_DATA) > 0) else 2
         return jsonify({
             "timestamp": time.strftime("%Y-%m-%d %H:%M:%S"),
             "overall_status": "NORMAL",
@@ -1458,9 +1707,10 @@ def handle_esp32_data():
         # Neither PIR nor Sound detected - do not trigger
         pass
 
+    strobe_status = "on" if DETERRENT_STATE.get('strobe_light_active') else "off"
     if matched_node:
-        print(f"[ESP32] Updated node {node_id}: PIR={matched_node.get('pir')}, Status={matched_node.get('status')}")
-        return jsonify({"status": "accepted", "node": matched_node})
+        print(f"[ESP32] Updated node {node_id}: PIR={matched_node.get('pir')}, Status={matched_node.get('status')}, Strobe={strobe_status}")
+        return jsonify({"status": "accepted", "node": matched_node, "strobe_light": strobe_status})
     
     # If node not found in memory, dynamically add it
     try:
@@ -1485,14 +1735,14 @@ def handle_esp32_data():
             "wifi_status": "Connected",
             "cache_count": 0,
             "last_seen": "Just now",
-            "ip_address": None
+            "ip_address": request.remote_addr
         }
         NODES_DATA.append(new_node)
-        print(f"[ESP32] Dynamically registered new node {device_id} on /data route")
-        return jsonify({"status": "accepted", "message": "Data received and new node registered in Supabase", "node": new_node})
+        print(f"[ESP32] Dynamically registered new node {device_id} on /data route with IP {request.remote_addr}")
+        return jsonify({"status": "accepted", "message": "Data received and new node registered in Supabase", "node": new_node, "strobe_light": strobe_status})
     except Exception as e:
         print(f"[ESP32] Error registering new node on /data route: {e}")
-        return jsonify({"status": "accepted", "message": "Data stored, but memory sync failed"})
+        return jsonify({"status": "accepted", "message": "Data stored, but memory sync failed", "strobe_light": strobe_status})
 
 @app.route('/api/edge-ai/predict', methods=['POST'])
 def predict_audio():

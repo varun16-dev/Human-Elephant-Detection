@@ -43,16 +43,6 @@
     </div>
 
     <div class="header-status-bar">
-      <div class="status-pill">
-        <span id="header-status-dot" class="dot-indicator active-pulse" style="background: #10b981;"></span>
-        <span id="header-status-text">SYSTEM STANDBY - MONITORING ACTIVE</span>
-      </div>
-
-      <div class="status-pill">
-        <i class="fa-solid fa-tower-cell" style="color: #10b981;"></i>
-        <span id="mesh-node-count">LoRa Mesh: 1/2 Online</span>
-      </div>
-
       <div class="status-pill" style="border-color: rgba(16, 185, 129, 0.4); background: rgba(16, 185, 129, 0.12);">
         <i class="fa-solid fa-tree" style="color: #10b981;"></i>
         <span>Officer: {{ user_name | default('Ranger Rajesh Kumar', true) }}</span>
@@ -231,7 +221,7 @@
 
               <div class="metric-box">
                 <div class="metric-label">Active Field Sensor Mesh</div>
-                <div class="metric-value highlight" id="active-mesh-nodes"><i class="fa-solid fa-tower-broadcast"></i> 2 Nodes Online (LoRa)</div>
+                <div class="metric-value highlight" id="active-mesh-nodes"><i class="fa-solid fa-tower-broadcast"></i> Node 1/2 is ONLINE</div>
               </div>
 
               <div class="metric-box">
@@ -735,11 +725,12 @@
                     <th>Location</th>
                     <th>Camera Status</th>
                     <th>Notification</th>
+                    <th>Police Dispatch Status</th>
                   </tr>
                 </thead>
                 <tbody id="alerts-table-body">
                   <tr>
-                    <td colspan="6" style="text-align: center; padding: 2rem; color: var(--text-muted);">
+                    <td colspan="7" style="text-align: center; padding: 2rem; color: var(--text-muted);">
                       <i class="fa-solid fa-circle-info" style="font-size: 1.5rem; margin-bottom: 0.5rem; color: var(--text-dim);"></i>
                       <p style="font-weight: 600;">Loading alert history...</p>
                     </td>

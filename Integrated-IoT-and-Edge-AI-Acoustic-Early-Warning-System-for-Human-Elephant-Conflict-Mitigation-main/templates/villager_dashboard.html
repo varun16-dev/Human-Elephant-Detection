@@ -3,163 +3,459 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Villager Safety Dashboard | Integrated IoT & Edge-AI Early Warning System</title>
+  <title>Villager Community Safety Portal | Bannerghatta Early Warning System</title>
+
+  <!-- PWA Manifest & Theme -->
+  <link rel="manifest" href="{{ url_for('static', filename='manifest.json') }}">
+  <meta name="theme-color" content="#ef4444">
 
   <!-- Google Fonts -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;500;600&family=Inter:wght@300;400;500;600;700&family=Outfit:wght@400;600;700;800&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;500;600&family=Inter:wght@300;400;500;600;700;800&family=Outfit:wght@400;600;700;800&display=swap" rel="stylesheet">
 
   <!-- FontAwesome Icons -->
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
 
-  <!-- Stylesheets -->
+  <!-- Core Stylesheets -->
   <link rel="stylesheet" href="{{ url_for('static', filename='css/main.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/role_dashboards.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/villager_portal.css') }}">
 </head>
 <body>
 
-  <!-- Top Dashboard Header -->
+  <!-- Top Dashboard Header (Preserving Exact Brand, Name, and Sign Out) -->
   <header class="role-dashboard-header">
     <div class="brand-section">
       <div class="logo-badge" style="background: linear-gradient(135deg, #f59e0b, #d97706);">
         <i class="fa-solid fa-house-chimney-window" style="color: #000; font-size: 1.2rem;"></i>
       </div>
       <div class="title-group">
-        <h1 style="font-size: 1.1rem; font-family: var(--font-title); font-weight: 700; color: #fff;">
+        <h1 style="font-size: 1.15rem; font-family: var(--font-title); font-weight: 700; color: #fff;" data-i18n="portal_title">
           Villager Community Safety Portal
         </h1>
       </div>
     </div>
 
     <div class="header-user-info">
-      <span class="role-badge-tag villager">
+      <span class="role-badge-tag villager" data-i18n="safezone_badge">
         <i class="fa-solid fa-shield-cat"></i> Community SafeZone
       </span>
       <div class="user-name-display">
         <i class="fa-regular fa-user" style="color: #f59e0b;"></i>
-        <span>{{ user_name | default('Anand Gowda', true) }} ({{ user_zone | default('Buthanahalli Border Zone', true) }})</span>
+        <span>{{ user_name or 'Resident' }} ({{ user_zone or 'Settlement Fringe' }})</span>
       </div>
       <button class="btn-logout" onclick="handleLogout()">
-        <i class="fa-solid fa-right-from-bracket"></i> Sign Out
+        <i class="fa-solid fa-right-from-bracket"></i> <span data-i18n="logout_btn">Sign Out</span>
       </button>
     </div>
   </header>
 
-  <!-- Villager Dashboard Container -->
-  <main class="villager-container">
+  <!-- Main Villager Container -->
+  <main class="villager-container" style="padding-bottom: 5rem;">
 
-    <!-- Active Elephant Alert Banner -->
-    <div id="villager-alert-banner" class="villager-alert-banner safe">
+    <!-- Offline Notice Banner (Shows when connection drops) -->
+    <div class="offline-notice-bar" id="offline-notice-bar" role="alert">
+      <i class="fa-solid fa-wifi-slash"></i>
+      <span><span data-i18n="offline_badge">Offline: showing last known cached data</span> (<span id="offline-data-time">recently</span>). Emergency hotline numbers and safety protocols remain fully available.</span>
+    </div>
+
+    <!-- Quick Action Bar: Language Toggle, Audio Warning Toggle, and Sector Selector -->
+    <div class="quick-action-bar">
+      <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
+        <!-- Language Switcher: Kannada / English -->
+        <button id="btn-lang-toggle" class="portal-action-btn" aria-label="Toggle Language">
+          <i class="fa-solid fa-language"></i> ಕನ್ನಡ
+        </button>
+
+        <!-- Danger Audio Alert Beep Toggle (User-controlled, Off by default) -->
+        <button id="btn-sound-toggle" class="portal-action-btn" aria-label="Toggle Sound Alert">
+          <i class="fa-solid fa-volume-xmark"></i> Sound: OFF
+        </button>
+
+        <!-- Web Speech API Read Aloud Button -->
+        <button id="btn-read-aloud" class="portal-action-btn" aria-label="Read Alert Aloud">
+          <i class="fa-solid fa-bullhorn"></i> <span data-i18n="read_aloud">Read Aloud</span>
+        </button>
+      </div>
+
+      <!-- Village Sector Selector -->
+      <div class="sector-select-wrap">
+        <label for="sector-selector" style="font-size: 0.88rem; color: #94a3b8; font-weight: 600;">
+          <i class="fa-solid fa-location-dot" style="color: #38bdf8;"></i> <span data-i18n="sector_label">Sector</span>:
+        </label>
+        <select id="sector-selector" class="sector-select-box" aria-label="Select Village Sector">
+          <option value="Buthanahalli">Buthanahalli (North Fringe)</option>
+          <option value="Begihalli">Begihalli (Corridor Gate)</option>
+          <option value="Muthyalamadavu">Muthyalamadavu (Valley Border)</option>
+          <option value="Anekal Border">Anekal Border (Farmland Fringe)</option>
+        </select>
+      </div>
+    </div>
+
+    <!-- Active Community Broadcast Banner (Visible to all residents when Representative dispatches alert) -->
+    <div id="community-broadcast-banner" class="community-broadcast-card" style="display: none;">
+      <div class="broadcast-icon"><i class="fa-solid fa-bullhorn"></i></div>
+      <div class="broadcast-body">
+        <div class="broadcast-top-meta">
+          <span class="broadcast-tag"><i class="fa-solid fa-tower-broadcast"></i> Community Broadcast</span>
+          <span class="broadcast-sender" id="broadcast-sender">Suresh Gowda</span>
+          <span class="broadcast-time" id="broadcast-time">Just now</span>
+        </div>
+        <div class="broadcast-msg-text" id="broadcast-message"></div>
+      </div>
+    </div>
+
+    <!-- 4-Tier Dynamic Active Alert Banner (Initializes in Honest Loading State) -->
+    <section id="villager-alert-banner" class="villager-alert-banner tier-nodata" aria-live="polite">
+      <!-- Stale Data Warning Strip (Appears if telemetry is >30 min quiet) -->
+      <div id="stale-warning-strip" class="stale-warning-strip" style="display: none;">
+        <i class="fa-solid fa-triangle-exclamation" style="color: #f59e0b; font-size: 1.2rem;"></i>
+        <span data-i18n="stale_banner_warning">DATA MAY BE OUTDATED. Stay cautious. Call 1926 if you see elephants.</span>
+      </div>
+
       <div class="alert-header-row">
         <div class="alert-title-group">
           <div class="alert-big-icon" id="alert-icon">
-            <i class="fa-solid fa-circle-check" style="color: #10b981;"></i>
+            <i class="fa-solid fa-tower-broadcast" style="color: #94a3b8;"></i>
           </div>
           <div>
             <div class="alert-big-title" id="alert-title">
-              ALL CLEAR &bull; ZONE SAFE
+              Checking sensor telemetry...
             </div>
-            <div style="color: var(--text-muted); font-size: 0.9rem;" id="alert-subtitle">
-              No active elephant threats detected near your village sector.
+            <div style="color: var(--text-muted); font-size: 0.92rem;" id="alert-subtitle">
+              Connecting to live early warning network...
             </div>
           </div>
         </div>
         <div class="alert-time-pill" id="alert-time-pill">
-          <i class="fa-regular fa-clock"></i> Checked: Just now
+          <i class="fa-regular fa-clock"></i> Connecting...
         </div>
       </div>
 
+      <!-- One-line large instruction (never rely on color alone) -->
       <div class="alert-instruction-lead" id="alert-instruction">
-        Safe to conduct agricultural and outdoor activities within the village perimeter.
+        Fetching verified field sensor data...
       </div>
 
-      <!-- Alert Details Grid -->
+      <!-- Dynamic Alert Details Grid -->
       <div class="alert-details-grid">
         <div class="detail-item">
-          <span class="detail-label"><i class="fa-solid fa-location-dot"></i> Village Sector</span>
-          <span class="detail-value" id="detail-location">Buthanahalli Border Fringe</span>
+          <span class="detail-label"><i class="fa-solid fa-location-dot"></i> <span data-i18n="sector_label">Village Sector</span></span>
+          <span class="detail-value" id="detail-location">—</span>
         </div>
         <div class="detail-item">
-          <span class="detail-label"><i class="fa-solid fa-ruler-combined"></i> Distance to Elephant</span>
-          <span class="detail-value" id="detail-distance">&gt; 1.5 km (Safe Distance)</span>
+          <span class="detail-label"><i class="fa-solid fa-ruler-combined"></i> <span data-i18n="distance_label">Distance to Elephant</span></span>
+          <span class="detail-value" id="detail-distance">—</span>
         </div>
         <div class="detail-item">
-          <span class="detail-label"><i class="fa-solid fa-paw"></i> Herd Count</span>
-          <span class="detail-value" id="detail-count">0 Elephants</span>
+          <span class="detail-label"><i class="fa-solid fa-paw"></i> <span data-i18n="count_label">Herd Count</span></span>
+          <span class="detail-value" id="detail-count">—</span>
         </div>
         <div class="detail-item">
-          <span class="detail-label"><i class="fa-solid fa-shield"></i> Safety Status</span>
-          <span class="detail-value" id="detail-status" style="color: #10b981;">ZONE CLEAR</span>
+          <span class="detail-label"><i class="fa-solid fa-shield"></i> <span data-i18n="status_label">Safety Status</span></span>
+          <span class="detail-value" id="detail-status" style="color: #94a3b8;">LOADING</span>
+        </div>
+      </div>
+
+      <!-- Approximate Direction & Nearest Safe Shelter Info -->
+      <div class="guidance-strip">
+        <div>
+          <span class="detail-label"><i class="fa-solid fa-compass"></i> <span data-i18n="movement_label">Approx. Movement Direction</span></span>
+          <div style="font-weight: 700; color: #f8fafc; font-size: 0.95rem; margin-top: 0.2rem;" id="guidance-movement">
+            Corridor quiet within reserve
+          </div>
+        </div>
+        <div>
+          <span class="detail-label"><i class="fa-solid fa-building-shield"></i> <span data-i18n="safe_shelter_label">Nearest Reinforced Shelter</span></span>
+          <div style="font-weight: 700; color: #38bdf8; font-size: 0.95rem; margin-top: 0.2rem;" id="guidance-shelter">
+            Government Primary School & Panchayat Hall
+          </div>
+        </div>
+      </div>
+
+      <!-- Safe Evacuation Route Info -->
+      <div style="background: rgba(0, 0, 0, 0.2); border-radius: 8px; padding: 0.75rem 0.9rem; margin-top: 0.75rem;">
+        <span class="detail-label"><i class="fa-solid fa-route"></i> <span data-i18n="safe_route_label">Designated Safe Evacuation Route</span></span>
+        <div style="font-weight: 700; color: #a7f3d0; font-size: 0.92rem; margin-top: 0.2rem;" id="guidance-route">
+          Main Tarred Highway (Avoid forest dirt pathways)
+        </div>
+      </div>
+
+      <!-- Freshness & Verification Status Strip -->
+      <div id="freshness-detail-text"></div>
+
+      <!-- Alert Action Strip: "I'm Safe" Acknowledgement -->
+      <div class="alert-actions-strip">
+        <button id="btn-im-safe" class="btn-im-safe" style="display: none;">
+          <i class="fa-solid fa-heart-pulse"></i> <span data-i18n="im_safe_btn">I'm Safe / I Received This</span>
+        </button>
+      </div>
+    </section>
+
+    <!-- Successful SOS Dispatch Confirmation Notice -->
+    <div id="sos-status-card" style="display: none; background: rgba(16, 185, 129, 0.15); border: 2px solid #10b981; border-radius: 12px; padding: 1.25rem; margin-bottom: 1.5rem;">
+      <div style="display: flex; align-items: center; gap: 0.75rem;">
+        <i class="fa-solid fa-circle-check" style="color: #10b981; font-size: 2rem;"></i>
+        <div>
+          <h3 style="font-size: 1.15rem; color: #f8fafc; margin-bottom: 0.25rem;" data-i18n="sos_sent_title">
+            SOS DISPATCHED TO FOREST RRT
+          </h3>
+          <p style="font-size: 0.9rem; color: #cbd5e1; margin-bottom: 0.5rem;" data-i18n="sos_sent_msg">
+            Emergency alert sent to Bannerghatta Range Forest Office and Patrol.
+          </p>
+          <div style="font-size: 0.82rem; color: #a7f3d0;">
+            Help request sent at <strong id="sos-status-time">Recently</strong>. For immediate rescue voice contact:
+            <a href="tel:1926" style="color: #fff; background: #10b981; padding: 0.25rem 0.6rem; border-radius: 4px; text-decoration: none; font-weight: 700; margin-left: 0.5rem;">
+              <i class="fa-solid fa-phone"></i> 1926
+            </a>
+          </div>
         </div>
       </div>
     </div>
 
-    <!-- Safety Instructions Section (Do's and Don'ts) -->
+    <!-- Lightweight Corridor Proximity Map Visualizer -->
+    <section class="sector-map-container">
+      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.75rem;">
+        <div>
+          <h3 style="font-size: 1.1rem; color: #f8fafc; font-weight: 700;">
+            <i class="fa-solid fa-map-location-dot" style="color: #38bdf8;"></i> Sector Proximity Visualizer
+          </h3>
+          <p style="font-size: 0.82rem; color: #94a3b8;">
+            Estimated corridor buffer & direction arrow (no exact coordinates published for animal protection).
+          </p>
+        </div>
+      </div>
+      <div class="map-svg-wrap" id="map-svg-wrap">
+        <!-- Rendered by villager_portal.js -->
+      </div>
+    </section>
+
+    <!-- Citizen Sighting Report Form -->
+    <section class="sighting-card-section">
+      <div class="section-header" style="text-align: left; margin-bottom: 1rem;">
+        <h3 style="font-size: 1.25rem; color: #fff;">
+          <i class="fa-solid fa-binoculars" style="color: #38bdf8;"></i> <span data-i18n="report_section_title">Report an Elephant Sighting</span>
+        </h3>
+        <p style="font-size: 0.88rem; color: #94a3b8;" data-i18n="report_section_desc">
+          Help your community and Forest Watchers by reporting fresh tracks or sightings.
+        </p>
+      </div>
+
+      <div id="sighting-status-msg" style="display: none; background: rgba(16, 185, 129, 0.2); border: 1px solid #10b981; color: #a7f3d0; padding: 0.75rem 1rem; border-radius: 8px; margin-bottom: 1rem; font-weight: 600;"></div>
+
+      <form id="sighting-report-form" class="sighting-form-grid">
+        <div class="form-field-group">
+          <label for="sighting-sector" data-i18n="report_sector_prompt">Sector Location</label>
+          <select id="sighting-sector" required>
+            <option value="Buthanahalli">Buthanahalli (North Fringe)</option>
+            <option value="Begihalli">Begihalli (Corridor Gate)</option>
+            <option value="Muthyalamadavu">Muthyalamadavu (Valley Border)</option>
+            <option value="Anekal Border">Anekal Border (Farmland Fringe)</option>
+          </select>
+        </div>
+
+        <div class="form-field-group">
+          <label for="sighting-count" data-i18n="report_count_prompt">Number of Elephants</label>
+          <select id="sighting-count" required>
+            <option value="1" data-i18n="report_count_1">1 (Lone Elephant)</option>
+            <option value="2-5" data-i18n="report_count_2_5">2 - 5 (Small Herd)</option>
+            <option value="6+" data-i18n="report_count_6_plus">6+ (Large Herd)</option>
+            <option value="unsure" data-i18n="report_count_unsure">Unsure / Heard Sounds</option>
+          </select>
+        </div>
+
+        <div class="form-field-group">
+          <label for="sighting-time" data-i18n="report_time_prompt">When did you see them?</label>
+          <select id="sighting-time" required>
+            <option value="Just now" data-i18n="report_time_now">Just now (within 10 mins)</option>
+            <option value="About 30 mins ago" data-i18n="report_time_30m">About 30 minutes ago</option>
+            <option value="Over an hour ago" data-i18n="report_time_1h">Over an hour ago</option>
+          </select>
+        </div>
+
+        <div class="form-field-group">
+          <label for="sighting-photo" data-i18n="report_photo_prompt">Optional Photo / Track Evidence</label>
+          <input type="file" id="sighting-photo" accept="image/*" capture="environment">
+        </div>
+
+        <div class="form-field-group" style="grid-column: 1 / -1;">
+          <label for="sighting-notes" data-i18n="report_note_prompt">Notes (e.g. Near lake, headed towards mango grove)</label>
+          <input type="text" id="sighting-notes" placeholder="Any landmarks or herd movement details...">
+        </div>
+
+        <button type="submit" class="btn-submit-report">
+          <i class="fa-solid fa-paper-plane"></i> <span data-i18n="report_submit_btn">Submit Sighting Report</span>
+        </button>
+      </form>
+
+      <!-- Recent Citizen Reports -->
+      <div style="margin-top: 1.5rem; padding-top: 1rem; border-top: 1px solid rgba(255,255,255,0.08);">
+        <h4 style="font-size: 0.95rem; color: #cbd5e1; margin-bottom: 0.6rem;">
+          <i class="fa-solid fa-list-check" style="color: #38bdf8;"></i> Recent Citizen Submissions
+        </h4>
+        <div id="sighting-recent-list">
+          <!-- Rendered dynamically -->
+        </div>
+      </div>
+    </section>
+
+    <!-- Settlement Representative Tools (Visible only to representative role, e.g. Suresh Gowda) -->
+    {% if is_representative %}
+    <section class="rep-tools-section" id="representative-tools-section">
+      <div style="display: flex; align-items: center; gap: 0.6rem; margin-bottom: 1rem;">
+        <i class="fa-solid fa-user-tie" style="color: #38bdf8; font-size: 1.4rem;"></i>
+        <div>
+          <h3 style="font-size: 1.25rem; color: #fff; font-weight: 700;" data-i18n="rep_tools_title">
+            Settlement Representative Tools (Suresh Gowda)
+          </h3>
+          <p style="font-size: 0.82rem; color: #94a3b8;">
+            Administrative control for community broadcasts and household safety check audits.
+          </p>
+        </div>
+      </div>
+
+      <!-- Tab Buttons -->
+      <div class="rep-tabs">
+        <button class="rep-tab-btn active" data-tab="broadcast" data-i18n="rep_broadcast_tab">Send Broadcast</button>
+        <button class="rep-tab-btn" data-tab="audit" data-i18n="rep_audit_tab">Household Audit</button>
+        <button class="rep-tab-btn" data-tab="note" data-i18n="rep_note_tab">Add Alert Note</button>
+      </div>
+
+      <!-- Pane: Send Broadcast -->
+      <div class="rep-tab-content" id="rep-pane-broadcast">
+        <div style="margin-bottom: 0.6rem;">
+          <span style="font-size: 0.85rem; color: #94a3b8; font-weight: 600;" data-i18n="rep_template_pick">Quick Template:</span>
+          <div class="rep-template-row">
+            <button type="button" class="rep-tpl-chip" data-tpl="Elephant near school road" data-i18n="rep_tpl_1">Elephant near school road</button>
+            <button type="button" class="rep-tpl-chip" data-tpl="Stay indoors tonight" data-i18n="rep_tpl_2">Stay indoors tonight</button>
+            <button type="button" class="rep-tpl-chip" data-tpl="All clear" data-i18n="rep_tpl_3">All clear</button>
+          </div>
+        </div>
+
+        <div class="form-field-group" style="margin-bottom: 0.75rem;">
+          <textarea id="rep-broadcast-msg" rows="2" placeholder="Type short urgent alert to village public..." style="width: 100%; border-radius: 8px;"></textarea>
+        </div>
+
+        <button id="btn-rep-broadcast" class="portal-action-btn" style="background: #38bdf8; color: #000; font-weight: 700; width: 100%; justify-content: center;">
+          <i class="fa-solid fa-bullhorn"></i> <span data-i18n="rep_broadcast_btn">Send Village Broadcast</span>
+        </button>
+
+        <!-- Sent Broadcasts History within Representative Tools -->
+        <div style="margin-top: 1.25rem; padding-top: 0.9rem; border-top: 1px solid rgba(255,255,255,0.08);">
+          <span style="font-size: 0.85rem; color: #94a3b8; font-weight: 600;"><i class="fa-solid fa-clock-rotate-left"></i> Sent Community Broadcasts:</span>
+          <div id="rep-sent-broadcasts-list" style="margin-top: 0.5rem; display: flex; flex-direction: column; gap: 0.5rem;">
+            <!-- Rendered dynamically -->
+          </div>
+        </div>
+      </div>
+
+      <!-- Pane: Household Safety Audit -->
+      <div class="rep-tab-content" id="rep-pane-audit" style="display: none;">
+        <div style="display: flex; gap: 1rem; margin-bottom: 1rem; flex-wrap: wrap;">
+          <div style="background: rgba(16,185,129,0.15); border: 1px solid #10b981; border-radius: 8px; padding: 0.6rem 1rem; flex: 1;">
+            <div style="font-size: 0.8rem; color: #a7f3d0;" data-i18n="rep_ack_count_label">Acknowledged Households</div>
+            <div style="font-size: 1.4rem; font-weight: 800; color: #10b981;" id="rep-ack-count">0</div>
+          </div>
+          <div style="background: rgba(249,115,22,0.15); border: 1px solid #f97316; border-radius: 8px; padding: 0.6rem 1rem; flex: 1;">
+            <div style="font-size: 0.8rem; color: #fdba74;" data-i18n="rep_pending_count_label">Pending Confirmation</div>
+            <div style="font-size: 1.4rem; font-weight: 800; color: #f97316;" id="rep-pending-count">0</div>
+          </div>
+        </div>
+
+        <div id="rep-acks-list-container">
+          <!-- Rendered dynamically -->
+        </div>
+      </div>
+
+      <!-- Pane: Add Operational Note -->
+      <div class="rep-tab-content" id="rep-pane-note" style="display: none;">
+        <div class="form-field-group" style="margin-bottom: 0.75rem;">
+          <label for="rep-note-input" style="font-size: 0.88rem; color: #94a3b8;">Operational Field Observation</label>
+          <input type="text" id="rep-note-input" placeholder="e.g. Herd moved toward the river, away from school...">
+        </div>
+        <button id="btn-rep-note" class="portal-action-btn" style="background: #10b981; color: #000; font-weight: 700; width: 100%; justify-content: center;">
+          <i class="fa-solid fa-pen-to-square"></i> <span data-i18n="rep_note_btn">Post Note to Alert</span>
+        </button>
+      </div>
+    </section>
+    {% endif %}
+
+    <!-- Collapsible Community Safety Protocols (Must Do / Must NEVER Do) -->
     <section>
-      <div class="section-header" style="text-align: left; margin-bottom: 1.25rem;">
-        <h2 style="font-size: 1.4rem;"><i class="fa-solid fa-triangle-exclamation" style="color: #f59e0b;"></i> Community Safety Protocols</h2>
-        <p>Official wildlife encounter guidelines approved by Karnataka Forest Department.</p>
+      <div class="section-header" style="text-align: left; margin-bottom: 1rem;">
+        <h2 style="font-size: 1.35rem; color: #fff;">
+          <i class="fa-solid fa-triangle-exclamation" style="color: #f59e0b;"></i> <span data-i18n="protocols_title">Community Safety Protocols</span>
+        </h2>
+        <p style="font-size: 0.85rem; color: #94a3b8;" data-i18n="protocols_subtitle">
+          Official wildlife encounter guidelines approved by Karnataka Forest Department.
+        </p>
       </div>
 
       <div class="safety-grid">
-        <!-- DO's -->
+        <!-- DO's (Collapsible) -->
         <div class="safety-card dos">
           <h3 class="safety-card-title">
-            <i class="fa-solid fa-circle-check"></i> What YOU MUST DO
+            <span><i class="fa-solid fa-circle-check" style="color: #10b981;"></i> <span data-i18n="dos_title">What YOU MUST DO</span></span>
+            <i class="fa-solid fa-chevron-up collapse-icon" style="font-size: 0.9rem; color: #94a3b8;"></i>
           </h3>
           <ul class="safety-list">
             <li>
-              <i class="fa-solid fa-check"></i>
-              <span><strong>Remain Indoors:</strong> When an alert is active, stay inside sturdy concrete or brick homes.</span>
+              <i class="fa-solid fa-check" style="color: #10b981;"></i>
+              <span><strong data-i18n="do_1_title">Remain Indoors:</strong> <span data-i18n="do_1_desc">When an alert is active, stay inside sturdy concrete or brick homes.</span></span>
             </li>
             <li>
-              <i class="fa-solid fa-check"></i>
-              <span><strong>Keep Bright Lights On:</strong> Illuminate exterior compound solar lamps to deter elephants from crossing fences.</span>
+              <i class="fa-solid fa-check" style="color: #10b981;"></i>
+              <span><strong data-i18n="do_2_title">Keep Bright Lights On:</strong> <span data-i18n="do_2_desc">Illuminate exterior compound solar lamps to deter elephants from crossing fences.</span></span>
             </li>
             <li>
-              <i class="fa-solid fa-check"></i>
-              <span><strong>Protect Livestock:</strong> Bring cows and domestic animals into covered, locked pens before dusk.</span>
+              <i class="fa-solid fa-check" style="color: #10b981;"></i>
+              <span><strong data-i18n="do_3_title">Protect Livestock:</strong> <span data-i18n="do_3_desc">Bring cows and domestic animals into covered, locked pens before dusk.</span></span>
             </li>
             <li>
-              <i class="fa-solid fa-check"></i>
-              <span><strong>Alert Neighbors:</strong> Inform nearby farm houses via phone or village public address system.</span>
+              <i class="fa-solid fa-check" style="color: #10b981;"></i>
+              <span><strong data-i18n="do_4_title">Alert Neighbors:</strong> <span data-i18n="do_4_desc">Inform nearby farm houses via phone or village public address system.</span></span>
             </li>
           </ul>
         </div>
 
-        <!-- DON'Ts -->
+        <!-- DON'Ts (Collapsible) -->
         <div class="safety-card donts">
           <h3 class="safety-card-title">
-            <i class="fa-solid fa-circle-xmark"></i> What YOU MUST NEVER DO
+            <span><i class="fa-solid fa-circle-xmark" style="color: #ef4444;"></i> <span data-i18n="donts_title">What YOU MUST NEVER DO</span></span>
+            <i class="fa-solid fa-chevron-up collapse-icon" style="font-size: 0.9rem; color: #94a3b8;"></i>
           </h3>
           <ul class="safety-list">
             <li>
-              <i class="fa-solid fa-xmark"></i>
-              <span><strong>Do NOT Confront Elephants:</strong> Never approach herds or take flash photographs; elephants perceive flash as a threat.</span>
+              <i class="fa-solid fa-xmark" style="color: #ef4444;"></i>
+              <span><strong data-i18n="dont_1_title">Do NOT Confront Elephants:</strong> <span data-i18n="dont_1_desc">Never approach herds, shout, or use flash photography; flash triggers aggression.</span></span>
             </li>
             <li>
-              <i class="fa-solid fa-xmark"></i>
-              <span><strong>Do NOT Throw Firecrackers or Stones:</strong> Provoking wild elephants causes panic charges and severe property damage.</span>
+              <i class="fa-solid fa-xmark" style="color: #ef4444;"></i>
+              <span><strong data-i18n="dont_2_title">Do NOT Throw Firecrackers or Stones:</strong> <span data-i18n="dont_2_desc">Provoking wild elephants causes panic charges and severe property damage.</span></span>
             </li>
             <li>
-              <i class="fa-solid fa-xmark"></i>
-              <span><strong>Do NOT Block Corridor Paths:</strong> Avoid standing or parking tractors across natural forest fringe animal routes.</span>
+              <i class="fa-solid fa-xmark" style="color: #ef4444;"></i>
+              <span><strong data-i18n="dont_3_title">Do NOT Block Corridor Paths:</strong> <span data-i18n="dont_3_desc">Avoid standing or parking tractors across natural forest fringe animal routes.</span></span>
             </li>
             <li>
-              <i class="fa-solid fa-xmark"></i>
-              <span><strong>Do NOT Venture Out at Night:</strong> Never walk alone into crop fields between 7:00 PM and 6:00 AM during alert status.</span>
+              <i class="fa-solid fa-xmark" style="color: #ef4444;"></i>
+              <span><strong data-i18n="dont_4_title">Do NOT Venture Out at Night:</strong> <span data-i18n="dont_4_desc">Never walk alone into crop fields between 7:00 PM and 6:00 AM during alert status.</span></span>
             </li>
           </ul>
         </div>
       </div>
     </section>
 
-    <!-- Emergency Hotline Numbers -->
-    <section class="emergency-hotlines-box">
+    <!-- Emergency Hotline Numbers (Zero Text Overlap, Responsive Flex-wrap Layout) -->
+    <section class="emergency-hotlines-box" style="margin-top: 1.5rem;">
       <div class="section-header" style="text-align: left; margin-bottom: 0.5rem;">
-        <h3 style="font-size: 1.25rem;"><i class="fa-solid fa-phone-volume" style="color: #ef4444;"></i> Rapid Response Emergency Contacts</h3>
-        <p>Direct lines to on-duty Forest Patrol and Emergency Response Teams.</p>
+        <h3 style="font-size: 1.25rem; color: #fff;">
+          <i class="fa-solid fa-phone-volume" style="color: #ef4444;"></i> Rapid Response Emergency Contacts
+        </h3>
+        <p style="font-size: 0.85rem; color: #94a3b8;">
+          Direct lines to on-duty Forest Patrol and Emergency Response Teams. Tap to call.
+        </p>
       </div>
 
       <div class="hotline-cards-grid">
@@ -195,114 +491,49 @@
       </div>
     </section>
 
-    <!-- Recent Alerts History Feed -->
-    <section class="recent-alerts-section">
-      <div class="section-header" style="text-align: left; margin-bottom: 0.5rem;">
-        <h3 style="font-size: 1.25rem;"><i class="fa-solid fa-clock-rotate-left" style="color: var(--accent-cyan);"></i> Recent Sector Alert Broadcasts</h3>
-        <p>Live history of verified early warnings dispatched for your sector.</p>
+    <!-- 30-Day Alert History Feed with Level Filters -->
+    <section class="recent-alerts-section" style="margin-top: 1.75rem;">
+      <div class="section-header" style="text-align: left; margin-bottom: 0.75rem;">
+        <h3 style="font-size: 1.25rem; color: #fff;">
+          <i class="fa-solid fa-clock-rotate-left" style="color: var(--accent-cyan);"></i> <span data-i18n="history_title">Recent Sector Alert Broadcasts (30 Days)</span>
+        </h3>
+        <p style="font-size: 0.85rem; color: #94a3b8;" data-i18n="history_desc">
+          Live history of verified early warnings dispatched for your sector.
+        </p>
+      </div>
+
+      <!-- History Level Filters -->
+      <div class="history-filter-bar">
+        <button class="history-chip active" data-level="ALL" data-i18n="history_filter_all">ALL</button>
+        <button class="history-chip" data-level="ALERT" data-i18n="history_filter_alert">ALERT</button>
       </div>
 
       <div class="alerts-feed-list" id="villager-alerts-feed">
-        <!-- Rendered dynamically -->
+        <!-- Rendered dynamically by villager_portal.js -->
         <div style="text-align: center; padding: 2rem; color: var(--text-muted);">
           <i class="fa-solid fa-spinner fa-spin" style="font-size: 1.5rem; margin-bottom: 0.5rem;"></i>
-          <p>Loading real-time sector alerts...</p>
+          <p>Loading verified 30-day sector alerts...</p>
         </div>
       </div>
     </section>
 
   </main>
 
+  <!-- Sticky Bottom SOS Bar (Mobile First, Touch Accessible) -->
+  <aside class="sticky-sos-bar" role="complementary" aria-label="Emergency SOS">
+    <button id="btn-sos-trigger" class="sos-trigger-btn" aria-label="Dispatch Emergency SOS">
+      <div class="sos-progress-overlay" id="sos-progress-bar"></div>
+      <i class="fa-solid fa-tower-broadcast"></i>
+      <span data-i18n="sos_button">EMERGENCY SOS</span>
+    </button>
+    <a href="tel:1926" class="sos-call-fallback-link" aria-label="Direct Phone Call 1926">
+      <i class="fa-solid fa-phone"></i>
+      <span data-i18n="sos_call_btn">Call 1926 Now</span>
+    </a>
+  </aside>
+
+  <!-- Logout Handler -->
   <script>
-    // Real-time polling for villager alerts
-    async function loadVillagerAlerts() {
-      try {
-        const response = await fetch('/api/villager/alerts');
-        const data = await response.json();
-
-        const banner = document.getElementById('villager-alert-banner');
-        const icon = document.getElementById('alert-icon');
-        const title = document.getElementById('alert-title');
-        const subtitle = document.getElementById('alert-subtitle');
-        const instruction = document.getElementById('alert-instruction');
-        const timePill = document.getElementById('alert-time-pill');
-        const detailLocation = document.getElementById('detail-location');
-        const detailDistance = document.getElementById('detail-distance');
-        const detailCount = document.getElementById('detail-count');
-        const detailStatus = document.getElementById('detail-status');
-
-        if (data.active_alert) {
-          // ELEPHANT DETECTED NEARBY
-          banner.className = 'villager-alert-banner danger';
-          icon.innerHTML = '<i class="fa-solid fa-triangle-exclamation" style="color: #ef4444; font-size: 2.8rem;"></i>';
-          title.textContent = '🚨 ELEPHANT DETECTED NEAR YOUR AREA';
-          subtitle.textContent = `Immediate precaution required for ${data.active_alert.location || 'Border Zone'}`;
-          instruction.textContent = '⚠️ Please remain indoors and avoid the detected forest fringe zone until all-clear is issued!';
-          timePill.innerHTML = `<i class="fa-solid fa-clock"></i> Detected: ${data.active_alert.time || 'Recently'}`;
-          
-          detailLocation.textContent = data.active_alert.location || 'Buthanahalli Forest Border';
-          detailDistance.textContent = data.active_alert.distance || '~380 meters from village fringe';
-          detailCount.textContent = `${data.active_alert.elephant_count || 1} Elephant(s) Confirmed`;
-          detailStatus.textContent = 'HIGH ALERT (ACTIVE)';
-          detailStatus.style.color = '#ef4444';
-        } else {
-          // NO ACTIVE THREAT
-          banner.className = 'villager-alert-banner safe';
-          icon.innerHTML = '<i class="fa-solid fa-circle-check" style="color: #10b981;"></i>';
-          title.textContent = 'ALL CLEAR &bull; ZONE SAFE';
-          subtitle.textContent = 'No active elephant threats detected near your village sector.';
-          instruction.textContent = 'Safe to conduct regular agricultural and outdoor activities within the village perimeter.';
-          timePill.innerHTML = '<i class="fa-solid fa-clock"></i> Status: Up-to-date';
-          
-          detailLocation.textContent = 'Buthanahalli Border Fringe';
-          detailDistance.textContent = '> 1.5 km (Safe Distance)';
-          detailCount.textContent = '0 Elephants';
-          detailStatus.textContent = 'ZONE CLEAR';
-          detailStatus.style.color = '#10b981';
-        }
-
-        // Render Recent Alerts Feed
-        const feedContainer = document.getElementById('villager-alerts-feed');
-        if (data.recent_alerts && data.recent_alerts.length > 0) {
-          let html = '';
-          data.recent_alerts.forEach(item => {
-            const isDanger = item.alert_type === 'ELEPHANT_CONFIRMED' || (item.elephant_count && item.elephant_count > 0);
-            html += `
-              <div class="alert-feed-item ${isDanger ? 'danger' : 'safe'}">
-                <div>
-                  <div style="font-weight: 700; color: #fff; font-size: 0.95rem; margin-bottom: 0.25rem;">
-                    ${isDanger ? '🚨 Elephant Corridor Warning' : 'ℹ️ Sector Status Update'}
-                  </div>
-                  <div style="font-size: 0.85rem; color: var(--text-muted);">
-                    ${item.message || (isDanger ? 'Elephant herd activity confirmed near border sector.' : 'Sensor monitoring routine all-clear.')}
-                  </div>
-                  <div style="font-size: 0.78rem; color: var(--text-dim); margin-top: 0.35rem;">
-                    <i class="fa-solid fa-location-dot"></i> ${item.location || 'Bannerghatta Range'} &bull; <i class="fa-regular fa-clock"></i> ${item.time || item.created_at || 'Recent'}
-                  </div>
-                </div>
-                <div>
-                  <span class="role-badge-tag ${isDanger ? 'villager' : 'officer'}" style="font-size:0.75rem;">
-                    ${isDanger ? 'Action Required' : 'Logged'}
-                  </span>
-                </div>
-              </div>
-            `;
-          });
-          feedContainer.innerHTML = html;
-        } else {
-          feedContainer.innerHTML = `
-            <div style="text-align: center; padding: 2rem; color: var(--text-muted);">
-              <i class="fa-solid fa-shield-halved" style="font-size: 1.5rem; margin-bottom: 0.5rem; color: #10b981;"></i>
-              <p>No recent alerts on record for this sector.</p>
-            </div>
-          `;
-        }
-
-      } catch (err) {
-        console.error('Error loading villager alerts:', err);
-      }
-    }
-
     async function handleLogout() {
       try {
         const res = await fetch('/api/auth/logout', { method: 'POST' });
@@ -312,12 +543,11 @@
         window.location.href = '/';
       }
     }
-
-    // Auto-refresh every 3 seconds for safety
-    document.addEventListener('DOMContentLoaded', () => {
-      loadVillagerAlerts();
-      setInterval(loadVillagerAlerts, 3000);
-    });
   </script>
+
+  <!-- Bilingual Translations & Client Controller -->
+  <script>window.IS_REPRESENTATIVE = {{ 'true' if is_representative else 'false' }};</script>
+  <script src="{{ url_for('static', filename='js/villager_i18n.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/villager_portal.js') }}"></script>
 </body>
 </html>

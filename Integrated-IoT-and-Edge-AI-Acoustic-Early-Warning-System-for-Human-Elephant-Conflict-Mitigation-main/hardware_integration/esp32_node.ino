@@ -55,6 +55,7 @@ NO EXTERNAL CLOUD API
 
 #define RELAY_PIN     23
 #define LED_PIN       22
+#define ONBOARD_LED_PIN 2
 
 #define GPS_RX_PIN    16
 #define GPS_TX_PIN    17
@@ -102,7 +103,7 @@ const char* CONFIG_AP_PASSWORD = "12345678";
 // ============================================================
 
 const char* DEFAULT_SERVER_URL =
-  "http://10.57.175.122:5000/api/esp32/data";
+  "http://10.78.189.122:5000/api/esp32/data";
 
 String dashboardServerURL = DEFAULT_SERVER_URL;
 
@@ -184,6 +185,15 @@ bool blinkState = false;
 
 
 // ============================================================
+// STROBE / MANUAL LIGHT VARIABLES
+// ============================================================
+
+bool strobeLightState = false;
+bool strobeBlinkState = false;
+unsigned long lastStrobeBlinkTime = 0;
+
+
+// ============================================================
 // LCD PAGE
 // ============================================================
 
@@ -216,6 +226,10 @@ unsigned long lastWiFiCheck = 0;
 void handleRoot();
 
 void handleSave();
+
+void handleActuatorCommand();
+
+void handleManualStrobe();
 
 void startConfigPortal();
 
@@ -277,6 +291,10 @@ void setup()
   pinMode(LED_PIN, OUTPUT);
 
   digitalWrite(LED_PIN, LOW);
+
+  pinMode(ONBOARD_LED_PIN, OUTPUT);
+
+  digitalWrite(ONBOARD_LED_PIN, LOW);
 
 
   // LCD
@@ -356,6 +374,7 @@ void setup()
   {
     server.on("/", HTTP_GET, handleRoot);
     server.on("/save", HTTP_POST, handleSave);
+    server.on("/actuator", HTTP_POST, handleActuatorCommand);
 
     server.begin();
 
@@ -427,6 +446,11 @@ void loop()
   // HANDLE ALERT
 
   handleAlert();
+
+
+  // HANDLE MANUAL STROBE / BUTTON LIGHT
+
+  handleManualStrobe();
 
 
   // WIFI MONITOR
@@ -963,6 +987,31 @@ void sendDataToDashboard()
 
     Serial.print("Dashboard response: ");
     Serial.println(response);
+
+    // Sync button state from dashboard response
+    if (response.indexOf("\"strobe_light\":\"off\"") >= 0)
+    {
+      if (strobeLightState)
+      {
+        Serial.println("Dashboard button is OFF -> Turning LED OFF");
+      }
+      strobeLightState = false;
+      strobeBlinkState = false;
+      if (!alertActive)
+      {
+        digitalWrite(LED_PIN, LOW);
+        digitalWrite(RELAY_PIN, LOW);
+        digitalWrite(ONBOARD_LED_PIN, LOW);
+      }
+    }
+    else if (response.indexOf("\"strobe_light\":\"on\"") >= 0)
+    {
+      if (!strobeLightState)
+      {
+        Serial.println("Dashboard button is ON -> Turning LED ON");
+      }
+      strobeLightState = true;
+    }
   }
   else
   {
@@ -986,12 +1035,135 @@ void sendDataToDashboard()
 
 
 // ============================================================
+// HANDLE ACTUATOR COMMAND (FROM DASHBOARD POST /actuator)
+// ============================================================
+
+void handleActuatorCommand()
+{
+  Serial.println();
+  Serial.println("----------------------------------------");
+  Serial.println("Received actuator command from dashboard");
+
+  if (!server.hasArg("plain"))
+  {
+    server.send(400, "application/json", "{\"status\":\"error\",\"message\":\"No JSON body\"}");
+    return;
+  }
+
+  String jsonBody = server.arg("plain");
+  Serial.print("Payload: ");
+  Serial.println(jsonBody);
+
+  String actuator = "";
+  String action = "";
+
+  int actuatorIndex = jsonBody.indexOf("\"actuator\":");
+  if (actuatorIndex >= 0)
+  {
+    int valueStart = jsonBody.indexOf("\"", actuatorIndex + 11) + 1;
+    int valueEnd = jsonBody.indexOf("\"", valueStart);
+    if (valueStart > 0 && valueEnd > valueStart)
+    {
+      actuator = jsonBody.substring(valueStart, valueEnd);
+    }
+  }
+
+  int actionIndex = jsonBody.indexOf("\"action\":");
+  if (actionIndex >= 0)
+  {
+    int valueStart = jsonBody.indexOf("\"", actionIndex + 9) + 1;
+    int valueEnd = jsonBody.indexOf("\"", valueStart);
+    if (valueStart > 0 && valueEnd > valueStart)
+    {
+      action = jsonBody.substring(valueStart, valueEnd);
+    }
+  }
+
+  Serial.print("Actuator: ");
+  Serial.println(actuator);
+  Serial.print("Action: ");
+  Serial.println(action);
+
+  if (actuator == "strobe_light" || actuator == "light" || actuator == "led")
+  {
+    if (action == "off" || (action == "toggle" && strobeLightState))
+    {
+      // BUTTON IS OFF: IMMEDIATELY FORCE HARDWARE COMPLETELY OFF
+      strobeLightState = false;
+      strobeBlinkState = false;
+      alertActive = false; // Stop alert blink immediately
+
+      digitalWrite(LED_PIN, LOW);
+      digitalWrite(RELAY_PIN, LOW);
+      digitalWrite(ONBOARD_LED_PIN, LOW);
+
+      Serial.println("STROBE / LED LIGHT: FORCED OFF (Button is OFF)");
+      server.send(200, "application/json", "{\"status\":\"success\",\"actuator\":\"strobe_light\",\"state\":\"off\"}");
+    }
+    else if (action == "on" || (action == "toggle" && !strobeLightState))
+    {
+      // BUTTON IS ON: ACTIVATE STROBE LIGHT
+      strobeLightState = true;
+      strobeBlinkState = true;
+      lastStrobeBlinkTime = millis();
+
+      digitalWrite(LED_PIN, HIGH);
+      digitalWrite(RELAY_PIN, HIGH);
+      digitalWrite(ONBOARD_LED_PIN, HIGH);
+
+      Serial.println("STROBE / LED LIGHT: ACTIVATED ON (Button is ON)");
+      server.send(200, "application/json", "{\"status\":\"success\",\"actuator\":\"strobe_light\",\"state\":\"on\"}");
+    }
+    else
+    {
+      server.send(400, "application/json", "{\"status\":\"error\",\"message\":\"Invalid action\"}");
+    }
+  }
+  else
+  {
+    server.send(200, "application/json", "{\"status\":\"ignored\",\"message\":\"Unknown actuator\"}");
+  }
+}
+
+
+// ============================================================
+// HANDLE MANUAL STROBE / BUTTON LIGHT
+// ============================================================
+
+void handleManualStrobe()
+{
+  if (!strobeLightState)
+  {
+    // BUTTON IS OFF: LED and Relay must stay OFF unless there is an active 5-second alert
+    if (!alertActive)
+    {
+      digitalWrite(LED_PIN, LOW);
+      digitalWrite(RELAY_PIN, LOW);
+      digitalWrite(ONBOARD_LED_PIN, LOW);
+    }
+    return;
+  }
+
+  // BUTTON IS ON: Strobe blinking at interval
+  if (millis() - lastStrobeBlinkTime >= BLINK_INTERVAL)
+  {
+    lastStrobeBlinkTime = millis();
+    strobeBlinkState = !strobeBlinkState;
+
+    digitalWrite(LED_PIN, strobeBlinkState ? HIGH : LOW);
+    digitalWrite(RELAY_PIN, strobeBlinkState ? HIGH : LOW);
+    digitalWrite(ONBOARD_LED_PIN, strobeBlinkState ? HIGH : LOW);
+  }
+}
+
+
+// ============================================================
 // CONNECT TO MOBILE HOTSPOT
 // ============================================================
 
 bool connectToSavedWiFi()
 {
-  // ALWAYS USE CURRENT DEFAULT_SERVER_URL FIRST TO PREVENT STALE SAVED IP
+  // ALWAYS USE CURRENT DEFAULT_SERVER_URL TO PREVENT STALE SAVED IP
   dashboardServerURL = DEFAULT_SERVER_URL;
 
   // USE HOTSPOT CREDENTIALS FROM CODE
