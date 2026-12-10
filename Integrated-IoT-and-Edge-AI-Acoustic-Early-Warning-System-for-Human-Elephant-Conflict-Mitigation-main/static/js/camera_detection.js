@@ -1395,7 +1395,7 @@ window.flipBrowserCamera = function() {
   activateBrowserCamera();
 };
 
-function drawBrowserBoxes(boxes, frameW, frameH) {
+function drawBrowserBoxes(boxes, frameW, frameH, inferenceMs) {
   const video = document.getElementById('browser-cam-video');
   const overlay = document.getElementById('browser-cam-overlay');
   if (!video || !overlay) return;
@@ -1416,7 +1416,8 @@ function drawBrowserBoxes(boxes, frameW, frameH) {
   const offsetX = (overlay.width - drawW) / 2;
   const offsetY = (overlay.height - drawH) / 2;
 
-  (boxes || []).forEach((b, idx) => {
+  const list = boxes || [];
+  list.forEach((b, idx) => {
     const x = offsetX + b.x * scale;
     const y = offsetY + b.y * scale;
     const w = b.width * scale;
@@ -1431,11 +1432,26 @@ function drawBrowserBoxes(boxes, frameW, frameH) {
     ctx.font = 'bold 13px sans-serif';
     const textW = ctx.measureText(label).width + 10;
     const labelY = Math.max(y - 22, 4);
-    ctx.fillStyle = 'rgba(239, 68, 68, 0.9)';
+    ctx.fillStyle = 'rgba(239, 68, 68, 0.92)';
     ctx.fillRect(x, labelY, textW, 20);
     ctx.fillStyle = '#ffffff';
     ctx.fillText(label, x + 5, labelY + 14);
   });
+
+  // Live scanning badge in top-right corner of overlay
+  const badgeTxt = list.length > 0
+    ? `ELEPHANT DETECTED (${list.length})`
+    : `AI SCANNING${inferenceMs ? ` · ${Math.round(inferenceMs)}ms` : ''}`;
+  ctx.font = 'bold 11px sans-serif';
+  const bw = ctx.measureText(badgeTxt).width + 18;
+  const bx = Math.max(8, overlay.width - bw - 12);
+  ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
+  ctx.fillRect(bx, 10, bw, 24);
+  ctx.strokeStyle = list.length > 0 ? '#ef4444' : '#06b6d4';
+  ctx.lineWidth = 1.5;
+  ctx.strokeRect(bx, 10, bw, 24);
+  ctx.fillStyle = list.length > 0 ? '#fca5a5' : '#22d3ee';
+  ctx.fillText(badgeTxt, bx + 9, 26);
 }
 
 function scheduleBrowserFrameAnalysis() {
@@ -1477,7 +1493,7 @@ function analyzeCurrentBrowserFrame() {
       .then(res => {
         if (!browserCamActive) return;
         if (res.status === 'success') {
-          drawBrowserBoxes(res.boxes, res.frame_width || targetW, res.frame_height || targetH);
+          drawBrowserBoxes(res.boxes, res.frame_width || targetW, res.frame_height || targetH, res.inference_time_ms);
           const confPct = `${(res.highest_confidence_percent ?? 0).toFixed(1)}%`;
           updateLiveStatusUI({
             camera_status: 'CONNECTED',

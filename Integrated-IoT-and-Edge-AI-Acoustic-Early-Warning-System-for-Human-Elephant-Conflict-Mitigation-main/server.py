@@ -2173,7 +2173,7 @@ def camera_devices_endpoint():
         "devices": get_available_camera_devices()
     })
 
-def _record_and_dispatch_camera_detection(det, annotated_frame, device_id, camera_source, camera_label):
+def _record_and_dispatch_camera_detection(det, annotated_frame, device_id, camera_source, camera_label, async_dispatch=False):
     """Save detection evidence, record locally/cloud, and dispatch alerts under cooldown."""
     now_dt = datetime.now(timezone.utc)
     now_iso = now_dt.isoformat()
@@ -2203,22 +2203,32 @@ def _record_and_dispatch_camera_detection(det, annotated_frame, device_id, camer
         "camera_name": camera_label
     }
     _save_local_detection_record(payload)
-    sync_detection_record(now_iso, det.elephant_count, det.highest_confidence, ev_filename, ev_path, send_alert=False)
 
-    if is_web_notification_active():
+    def _background_sync_and_alert():
         try:
-            from free_alert_service import get_free_alert_manager
-            get_free_alert_manager().dispatch_multichannel_alert(
-                count=det.elephant_count,
-                confidence=det.highest_confidence,
-                image_path=ev_path,
-                location_name=f"Camera ({camera_label})",
-                device_id=device_id
-            )
-        except Exception as ae:
-            print(f"[STREAM-ALERT] Notice: {ae}")
+            sync_detection_record(now_iso, det.elephant_count, det.highest_confidence, ev_filename, ev_path, send_alert=False)
+        except Exception as se:
+            print(f"[STREAM-SYNC] Notice: {se}")
+
+        if is_web_notification_active():
+            try:
+                from free_alert_service import get_free_alert_manager
+                get_free_alert_manager().dispatch_multichannel_alert(
+                    count=det.elephant_count,
+                    confidence=det.highest_confidence,
+                    image_path=ev_path,
+                    location_name=f"Camera ({camera_label})",
+                    device_id=device_id
+                )
+            except Exception as ae:
+                print(f"[STREAM-ALERT] Notice: {ae}")
+        else:
+            print("[STREAM-ALERT] Telegram/multi-channel alerts suppressed: Web notifications not activated.")
+
+    if async_dispatch:
+        threading.Thread(target=_background_sync_and_alert, daemon=True).start()
     else:
-        print("[STREAM-ALERT] Telegram/multi-channel alerts suppressed: Web notifications not activated.")
+        _background_sync_and_alert()
 
     print(f"[AI-STREAM-DETECTION] 🐘 Elephant detected on {camera_label}! Count: {det.elephant_count}, Conf: {det.highest_confidence*100:.1f}%")
     return ev_filename
@@ -2373,8 +2383,8 @@ def analyze_browser_camera_frame():
             return jsonify({"status": "error", "error": "Invalid image frame"}), 400
 
         frame_h, frame_w = decoded.shape[:2]
-        threshold = float(request.form.get('confidence') or request.args.get('confidence') or 0.55)
-        threshold = max(0.35, min(0.95, threshold))
+        threshold = float(request.form.get('confidence') or request.args.get('confidence') or 0.42)
+        threshold = max(0.30, min(0.95, threshold))
 
         from ai_elephant_detector import get_elephant_detector, get_cooldown_manager
         detector = get_elephant_detector()
@@ -2396,7 +2406,7 @@ def analyze_browser_camera_frame():
             if should_save:
                 alert_triggered = True
                 saved_image = _record_and_dispatch_camera_detection(
-                    det, det.annotated_frame, "DEVICE-CAM", "browser", "Device Camera"
+                    det, det.annotated_frame, "DEVICE-CAM", "browser", "Device Camera", async_dispatch=True
                 )
 
         res = det.to_dict()
