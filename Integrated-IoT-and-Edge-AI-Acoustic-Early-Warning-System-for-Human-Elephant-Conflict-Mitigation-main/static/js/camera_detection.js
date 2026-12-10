@@ -81,8 +81,16 @@ document.addEventListener('DOMContentLoaded', () => {
 // ==========================================
 // 1. LIVE CAMERA STATUS & DETECTION FEED
 // ==========================================
+let pendingBrowserCamAutoStart = false;
+
 function pollCameraStatus() {
   if (!document.getElementById('camera-tab')?.classList.contains('active')) return;
+  if (pendingBrowserCamAutoStart) {
+    pendingBrowserCamAutoStart = false;
+    activateBrowserCamera();
+    return;
+  }
+  if (typeof browserCamActive !== 'undefined' && browserCamActive) return;
   fetch('/api/camera/status')
     .then(res => {
       if (!res.ok) throw new Error('API server unavailable');
@@ -175,6 +183,10 @@ window.fallbackToProxyStream = function(img) {
 };
 
 window.reloadLiveStream = function() {
+  if (typeof browserCamActive !== 'undefined' && browserCamActive) {
+    activateBrowserCamera();
+    return;
+  }
   const streamImg = document.getElementById('live-stream-player');
   if (streamImg) {
     fetch('/api/camera/config')
@@ -193,12 +205,23 @@ function syncCameraConfiguration() {
   fetch('/api/camera/config')
     .then(r => r.json())
     .then(cfg => {
+      window.serverHasLocalCamera = (cfg.has_local_camera !== false);
+      if (cfg.has_local_camera === false && (cfg.camera_source === 0 || cfg.camera_source === 1 || cfg.camera_source === '0' || cfg.camera_source === '1')) {
+        if (document.getElementById('camera-tab')?.classList.contains('active')) {
+          activateBrowserCamera();
+        } else {
+          pendingBrowserCamAutoStart = true;
+          updateCameraSwitchPillUI('browser');
+        }
+        return;
+      }
       updateActiveCameraUI(cfg);
     })
     .catch(e => console.warn('Camera config sync notice:', e));
 }
 
 window.quickSwitchCamera = function(idx) {
+  stopBrowserCamera(true);
   updateCameraSwitchPillUI(idx);
   fetch('/api/camera/config', {
     method: 'POST',
@@ -220,58 +243,41 @@ window.quickSwitchCamera = function(idx) {
 };
 
 function updateCameraSwitchPillUI(src) {
+  const btnBrowser = document.getElementById('btn-quick-cam-browser');
   const btn0 = document.getElementById('btn-quick-cam-0');
   const btn1 = document.getElementById('btn-quick-cam-1');
   const btnCustom = document.getElementById('btn-quick-cam-custom');
+  const subBrowser = document.getElementById('sub-btn-cam-browser');
   const sub0 = document.getElementById('sub-btn-cam-0');
   const sub1 = document.getElementById('sub-btn-cam-1');
   const subCustom = document.getElementById('sub-btn-cam-custom');
 
-  const isCustom = (src !== 0 && src !== 1 && src !== '0' && src !== '1');
+  const isBrowser = (src === 'browser');
+  const isCustom = !isBrowser && (src !== 0 && src !== 1 && src !== '0' && src !== '1');
 
-  if (btn0) {
-    if (src == 0) {
-      btn0.style.background = '#06b6d4';
-      btn0.style.color = '#020617';
-      btn0.style.fontWeight = '700';
-    } else {
-      btn0.style.background = 'transparent';
-      btn0.style.color = '#94a3b8';
-      btn0.style.fontWeight = 'normal';
-    }
+  const stylePillBtn = (el, active) => {
+    if (!el) return;
+    el.style.background = active ? '#06b6d4' : 'transparent';
+    el.style.color = active ? '#020617' : '#94a3b8';
+    el.style.fontWeight = active ? '700' : 'normal';
+  };
+
+  stylePillBtn(btnBrowser, isBrowser);
+  stylePillBtn(btn0, !isBrowser && src == 0);
+  stylePillBtn(btn1, !isBrowser && src == 1);
+  stylePillBtn(btnCustom, isCustom);
+
+  if (subBrowser) {
+    subBrowser.style.borderColor = (isBrowser ? '#06b6d4' : '');
+    subBrowser.style.color = (isBrowser ? '#06b6d4' : '');
   }
-
-  if (btn1) {
-    if (src == 1) {
-      btn1.style.background = '#06b6d4';
-      btn1.style.color = '#020617';
-      btn1.style.fontWeight = '700';
-    } else {
-      btn1.style.background = 'transparent';
-      btn1.style.color = '#94a3b8';
-      btn1.style.fontWeight = 'normal';
-    }
-  }
-
-  if (btnCustom) {
-    if (isCustom) {
-      btnCustom.style.background = '#06b6d4';
-      btnCustom.style.color = '#020617';
-      btnCustom.style.fontWeight = '700';
-    } else {
-      btnCustom.style.background = 'transparent';
-      btnCustom.style.color = '#94a3b8';
-      btnCustom.style.fontWeight = 'normal';
-    }
-  }
-
   if (sub0) {
-    sub0.style.borderColor = (src == 0 ? '#06b6d4' : '');
-    sub0.style.color = (src == 0 ? '#06b6d4' : '');
+    sub0.style.borderColor = (!isBrowser && src == 0 ? '#06b6d4' : '');
+    sub0.style.color = (!isBrowser && src == 0 ? '#06b6d4' : '');
   }
   if (sub1) {
-    sub1.style.borderColor = (src == 1 ? '#06b6d4' : '');
-    sub1.style.color = (src == 1 ? '#06b6d4' : '');
+    sub1.style.borderColor = (!isBrowser && src == 1 ? '#06b6d4' : '');
+    sub1.style.color = (!isBrowser && src == 1 ? '#06b6d4' : '');
   }
   if (subCustom) {
     subCustom.style.borderColor = (isCustom ? '#06b6d4' : 'rgba(6,182,212,0.3)');
@@ -506,6 +512,7 @@ window.loadAvailableCameraDevices = function() {
 };
 
 window.selectCameraDevice = function(idx) {
+  stopBrowserCamera(true);
   fetch('/api/camera/config', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -527,6 +534,7 @@ window.saveCameraSelection = function() {
     alert('Please enter an IP address, stream URL, or camera index.');
     return;
   }
+  stopBrowserCamera(true);
   
   fetch('/api/camera/config', {
     method: 'POST',
@@ -1340,3 +1348,258 @@ function triggerBrowserNotification(detection) {
     });
   }
 }
+
+// ==========================================
+// 7. DEVICE / BROWSER CAMERA (getUserMedia) + PHOTO TEST
+// ==========================================
+let browserCamActive = false;
+let browserCamStream = null;
+let browserCamLoopTimer = null;
+let browserCamInFlight = false;
+let browserCamFacingMode = 'environment';
+let browserCamCaptureCanvas = null;
+
+window.stopBrowserCamera = function(restoreImg = false) {
+  browserCamActive = false;
+  browserCamInFlight = false;
+  if (browserCamLoopTimer) {
+    clearTimeout(browserCamLoopTimer);
+    browserCamLoopTimer = null;
+  }
+  if (browserCamStream) {
+    browserCamStream.getTracks().forEach(t => t.stop());
+    browserCamStream = null;
+  }
+  const video = document.getElementById('browser-cam-video');
+  const overlay = document.getElementById('browser-cam-overlay');
+  const promptEl = document.getElementById('browser-cam-prompt');
+  const flipBtn = document.getElementById('btn-flip-browser-cam');
+  const img = document.getElementById('live-stream-player');
+
+  if (video) {
+    video.srcObject = null;
+    video.style.display = 'none';
+  }
+  if (overlay) {
+    const ctx = overlay.getContext('2d');
+    if (ctx) ctx.clearRect(0, 0, overlay.width, overlay.height);
+    overlay.style.display = 'none';
+  }
+  if (promptEl) promptEl.style.display = 'none';
+  if (flipBtn) flipBtn.style.display = 'none';
+  if (restoreImg && img) img.style.display = 'block';
+};
+
+window.flipBrowserCamera = function() {
+  browserCamFacingMode = (browserCamFacingMode === 'environment') ? 'user' : 'environment';
+  activateBrowserCamera();
+};
+
+function drawBrowserBoxes(boxes, frameW, frameH) {
+  const video = document.getElementById('browser-cam-video');
+  const overlay = document.getElementById('browser-cam-overlay');
+  if (!video || !overlay) return;
+
+  const rect = overlay.getBoundingClientRect();
+  if (!rect.width || !rect.height || !frameW || !frameH) return;
+  if (overlay.width !== Math.round(rect.width) || overlay.height !== Math.round(rect.height)) {
+    overlay.width = Math.round(rect.width);
+    overlay.height = Math.round(rect.height);
+  }
+  const ctx = overlay.getContext('2d');
+  ctx.clearRect(0, 0, overlay.width, overlay.height);
+
+  // Match object-fit: contain scaling inside the overlay box
+  const scale = Math.min(overlay.width / frameW, overlay.height / frameH);
+  const drawW = frameW * scale;
+  const drawH = frameH * scale;
+  const offsetX = (overlay.width - drawW) / 2;
+  const offsetY = (overlay.height - drawH) / 2;
+
+  (boxes || []).forEach((b, idx) => {
+    const x = offsetX + b.x * scale;
+    const y = offsetY + b.y * scale;
+    const w = b.width * scale;
+    const h = b.height * scale;
+    const pct = ((b.confidence || 0) * 100).toFixed(1);
+
+    ctx.strokeStyle = '#ef4444';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(x, y, w, h);
+
+    const label = `Elephant #${idx + 1}: ${pct}%`;
+    ctx.font = 'bold 13px sans-serif';
+    const textW = ctx.measureText(label).width + 10;
+    const labelY = Math.max(y - 22, 4);
+    ctx.fillStyle = 'rgba(239, 68, 68, 0.9)';
+    ctx.fillRect(x, labelY, textW, 20);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillText(label, x + 5, labelY + 14);
+  });
+}
+
+function scheduleBrowserFrameAnalysis() {
+  if (!browserCamActive) return;
+  browserCamLoopTimer = setTimeout(analyzeCurrentBrowserFrame, 450);
+}
+
+function analyzeCurrentBrowserFrame() {
+  if (!browserCamActive || browserCamInFlight) return;
+  const video = document.getElementById('browser-cam-video');
+  if (!video || video.readyState < 2 || !video.videoWidth || !video.videoHeight) {
+    scheduleBrowserFrameAnalysis();
+    return;
+  }
+
+  browserCamInFlight = true;
+  if (!browserCamCaptureCanvas) browserCamCaptureCanvas = document.createElement('canvas');
+  const maxW = 640;
+  const scale = Math.min(1, maxW / video.videoWidth);
+  const targetW = Math.round(video.videoWidth * scale);
+  const targetH = Math.round(video.videoHeight * scale);
+  browserCamCaptureCanvas.width = targetW;
+  browserCamCaptureCanvas.height = targetH;
+
+  const ctx = browserCamCaptureCanvas.getContext('2d');
+  ctx.drawImage(video, 0, 0, targetW, targetH);
+
+  browserCamCaptureCanvas.toBlob((blob) => {
+    if (!blob || !browserCamActive) {
+      browserCamInFlight = false;
+      scheduleBrowserFrameAnalysis();
+      return;
+    }
+    const fd = new FormData();
+    fd.append('frame', blob, 'frame.jpg');
+
+    fetch('/api/camera/analyze-frame', { method: 'POST', body: fd })
+      .then(r => r.json())
+      .then(res => {
+        if (!browserCamActive) return;
+        if (res.status === 'success') {
+          drawBrowserBoxes(res.boxes, res.frame_width || targetW, res.frame_height || targetH);
+          const confPct = `${(res.highest_confidence_percent ?? 0).toFixed(1)}%`;
+          updateLiveStatusUI({
+            camera_status: 'CONNECTED',
+            detection_status: res.elephant_detected ? '🐘 ELEPHANT DETECTED' : 'SAFE (NO ELEPHANT)',
+            elephant_count: res.elephant_count || 0,
+            confidence: confPct,
+            last_detection_time: res.elephant_detected ? new Date().toLocaleTimeString() : (document.getElementById('cam-time-val')?.textContent || 'N/A'),
+            latest_detection_image: res.saved_image || document.getElementById('panel-bbox-view')?.dataset?.activeImg || 'N/A'
+          });
+          if (res.saved_image) {
+            loadHistoryData();
+            loadGalleryImages();
+          }
+        }
+      })
+      .catch(err => console.warn('[BROWSER-CAM] Frame analysis warning:', err))
+      .finally(() => {
+        browserCamInFlight = false;
+        scheduleBrowserFrameAnalysis();
+      });
+  }, 'image/jpeg', 0.75);
+}
+
+window.activateBrowserCamera = async function() {
+  stopBrowserCamera(false);
+  browserCamActive = true;
+  updateCameraSwitchPillUI('browser');
+
+  const img = document.getElementById('live-stream-player');
+  const video = document.getElementById('browser-cam-video');
+  const overlay = document.getElementById('browser-cam-overlay');
+  const promptEl = document.getElementById('browser-cam-prompt');
+  const promptTitle = document.getElementById('browser-cam-prompt-title');
+  const promptMsg = document.getElementById('browser-cam-prompt-msg');
+  const flipBtn = document.getElementById('btn-flip-browser-cam');
+  const badgeEl = document.getElementById('active-cam-badge');
+  const typeEl = document.getElementById('active-cam-type');
+  const noteEl = document.getElementById('cam-hardware-note');
+
+  if (img) img.style.display = 'none';
+  if (video) video.style.display = 'block';
+  if (overlay) overlay.style.display = 'block';
+  if (flipBtn) flipBtn.style.display = 'inline-flex';
+  if (badgeEl) badgeEl.innerHTML = '<i class="fa-solid fa-video"></i> Device Cam';
+  if (typeEl) typeEl.textContent = 'System / Browser Camera';
+  if (noteEl) noteEl.innerHTML = '<strong>Active Camera:</strong> <span style="color: #06b6d4; font-weight: 700;">System Camera (Browser)</span> &bull; Streaming frames from this device directly to AI Elephant Detection.';
+
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    if (promptEl) {
+      promptEl.style.display = 'flex';
+      if (promptTitle) promptTitle.textContent = 'Camera Requires HTTPS or Supported Browser';
+      if (promptMsg) promptMsg.textContent = 'Use HTTPS (onrender.com) in Chrome, Edge, or Safari, or click "Test Photo" above to analyze an image.';
+    }
+    return;
+  }
+
+  try {
+    browserCamStream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: browserCamFacingMode, width: { ideal: 640 }, height: { ideal: 480 } },
+      audio: false
+    });
+    if (!browserCamActive) {
+      browserCamStream.getTracks().forEach(t => t.stop());
+      return;
+    }
+    if (promptEl) promptEl.style.display = 'none';
+    if (video) {
+      video.srcObject = browserCamStream;
+      await video.play().catch(() => {});
+    }
+    updateLiveStatusUI({
+      camera_status: 'CONNECTED',
+      detection_status: 'SAFE (NO ELEPHANT)',
+      elephant_count: 0,
+      confidence: '0.0%',
+      last_detection_time: document.getElementById('cam-time-val')?.textContent || 'N/A',
+      latest_detection_image: document.getElementById('panel-bbox-view')?.dataset?.activeImg || 'N/A'
+    });
+    scheduleBrowserFrameAnalysis();
+  } catch (err) {
+    console.warn('[BROWSER-CAM] getUserMedia error:', err);
+    if (promptEl) {
+      promptEl.style.display = 'flex';
+      if (promptTitle) promptTitle.textContent = 'System Camera Access Needed';
+      if (promptMsg) promptMsg.textContent = (err && err.name === 'NotAllowedError')
+        ? 'Camera permission was blocked. Allow camera access in your browser address bar, then click Enable System Camera.'
+        : `Could not open device camera (${err.message || err.name}). You can also use "Test Photo" above.`;
+    }
+  }
+};
+
+window.uploadTestPhotoForAI = function(input) {
+  const file = input && input.files && input.files[0];
+  if (!file) return;
+  const fd = new FormData();
+  fd.append('frame', file, file.name);
+  fetch('/api/camera/analyze-frame', { method: 'POST', body: fd })
+    .then(r => r.json())
+    .then(res => {
+      if (res.status === 'success') {
+        const msg = res.elephant_detected
+          ? `🐘 Detected ${res.elephant_count} elephant(s) at ${(res.highest_confidence_percent || 0).toFixed(1)}% confidence!`
+          : `No elephant detected in ${file.name} (${res.inference_time_ms} ms).`;
+        updateLiveStatusUI({
+          camera_status: 'CONNECTED',
+          detection_status: res.elephant_detected ? '🐘 ELEPHANT DETECTED' : 'SAFE (NO ELEPHANT)',
+          elephant_count: res.elephant_count || 0,
+          confidence: `${(res.highest_confidence_percent || 0).toFixed(1)}%`,
+          last_detection_time: res.elephant_detected ? new Date().toLocaleTimeString() : 'N/A',
+          latest_detection_image: res.saved_image || 'N/A'
+        });
+        if (res.saved_image) {
+          switchCameraView('bbox');
+          loadHistoryData();
+          loadGalleryImages();
+        } else {
+          alert(msg);
+        }
+      } else {
+        alert('Detection error: ' + (res.error || 'Unknown error'));
+      }
+    })
+    .catch(err => alert('Upload failed: ' + err.message))
+    .finally(() => { input.value = ''; });
+};

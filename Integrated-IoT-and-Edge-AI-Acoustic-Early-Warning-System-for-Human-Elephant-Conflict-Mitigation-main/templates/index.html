@@ -552,8 +552,11 @@
               <h2 style="margin: 0;"><i class="fa-solid fa-video" style="color: #06b6d4;"></i> Live AI Camera Feed</h2>
               <div style="display: flex; align-items: center; gap: 0.4rem; flex-wrap: wrap;">
                 <!-- 1-Click Camera Switcher Pill -->
-                <div style="display: inline-flex; align-items: center; background: rgba(15, 23, 42, 0.85); border: 1px solid rgba(6, 182, 212, 0.4); border-radius: 8px; padding: 2px; gap: 2px;">
-                  <button id="btn-quick-cam-0" class="action-btn" onclick="quickSwitchCamera(0)" title="Detect elephants using Laptop Webcam" style="padding: 0.25rem 0.65rem; font-size: 0.75rem; border: none; border-radius: 6px; cursor: pointer; transition: all 0.2s ease;">
+                <div style="display: inline-flex; align-items: center; background: rgba(15, 23, 42, 0.85); border: 1px solid rgba(6, 182, 212, 0.4); border-radius: 8px; padding: 2px; gap: 2px; flex-wrap: wrap;">
+                  <button id="btn-quick-cam-browser" class="action-btn" onclick="activateBrowserCamera()" title="Use the camera of the device/browser viewing this web app" style="padding: 0.25rem 0.65rem; font-size: 0.75rem; border: none; border-radius: 6px; cursor: pointer; transition: all 0.2s ease;">
+                    <i class="fa-solid fa-video"></i> Device Cam
+                  </button>
+                  <button id="btn-quick-cam-0" class="action-btn" onclick="quickSwitchCamera(0)" title="Detect elephants using Server Laptop Webcam" style="padding: 0.25rem 0.65rem; font-size: 0.75rem; border: none; border-radius: 6px; cursor: pointer; transition: all 0.2s ease;">
                     <i class="fa-solid fa-laptop"></i> Cam 0 (Laptop)
                   </button>
                   <button id="btn-quick-cam-1" class="action-btn" onclick="quickSwitchCamera(1)" title="Detect elephants using External USB Webcam" style="padding: 0.25rem 0.65rem; font-size: 0.75rem; border: none; border-radius: 6px; cursor: pointer; transition: all 0.2s ease;">
@@ -563,6 +566,13 @@
                     <i class="fa-solid fa-network-wired"></i> Custom IP
                   </button>
                 </div>
+                <button id="btn-flip-browser-cam" class="action-btn" onclick="flipBrowserCamera()" title="Switch Front/Back Camera" style="display: none; padding: 0.35rem 0.65rem; font-size: 0.75rem;">
+                  <i class="fa-solid fa-camera-rotate"></i> Flip
+                </button>
+                <label class="action-btn" title="Upload an image to test AI Elephant Detection" style="padding: 0.35rem 0.65rem; font-size: 0.75rem; cursor: pointer; margin: 0;">
+                  <i class="fa-solid fa-upload"></i> Test Photo
+                  <input type="file" id="browser-test-photo-input" accept="image/*" onchange="uploadTestPhotoForAI(this)" style="display: none;">
+                </label>
                 <button id="btn-stream-mode" class="action-btn" onclick="switchCameraView('live')" style="padding: 0.35rem 0.75rem; font-size: 0.75rem; background: rgba(6, 182, 212, 0.2); border-color: #06b6d4; color: #fff;">
                   <i class="fa-solid fa-circle" style="color: #22c55e; font-size: 0.55rem;"></i> Live
                 </button>
@@ -582,7 +592,17 @@
               <!-- 1. Live Video Stream View (Active by default) -->
               <div id="panel-live-stream" style="width: 100%; height: 100%; position: relative; display: flex; align-items: center; justify-content: center; background: #000;">
                 <img src="/api/camera/stream" class="live-image-feed" id="live-stream-player" alt="Live Camera Video Stream" onerror="fallbackToProxyStream(this)" style="width: 100%; height: 100%; object-fit: contain;">
-                <div class="live-image-overlay">
+                <video id="browser-cam-video" autoplay playsinline muted style="display: none; width: 100%; height: 100%; object-fit: contain;"></video>
+                <canvas id="browser-cam-overlay" style="display: none; position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none;"></canvas>
+                <div id="browser-cam-prompt" style="display: none; position: absolute; inset: 0; background: rgba(7, 12, 18, 0.92); flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 1.5rem; gap: 0.75rem; z-index: 3;">
+                  <i class="fa-solid fa-video" style="font-size: 2rem; color: #06b6d4;"></i>
+                  <div id="browser-cam-prompt-title" style="font-weight: 700; color: #f8fafc; font-size: 0.95rem;">Allow System Camera Access</div>
+                  <div id="browser-cam-prompt-msg" style="font-size: 0.8rem; color: #94a3b8; max-width: 360px;">Click below to stream your device camera directly to the AI Elephant Detector.</div>
+                  <button class="action-btn" onclick="activateBrowserCamera()" style="background: #06b6d4; color: #020617; font-weight: 700; padding: 0.45rem 1rem; border: none; border-radius: 6px; cursor: pointer;">
+                    <i class="fa-solid fa-camera"></i> Enable System Camera
+                  </button>
+                </div>
+                <div class="live-image-overlay" style="z-index: 4;">
                   <span><i class="fa-solid fa-circle" style="color: #22c55e; font-size: 0.55rem;"></i> <strong>AI STREAM</strong> &bull; <span id="active-cam-type">Camera Feed</span></span>
                   <span id="active-cam-badge"><i class="fa-solid fa-video"></i> Camera 0</span>
                 </div>
@@ -602,7 +622,10 @@
                 <i class="fa-solid fa-circle-check" style="color: #22c55e;"></i>
                 <span id="cam-hardware-note"><strong>Camera Source:</strong> Connected Camera.</span>
               </div>
-              <div style="display: flex; align-items: center; gap: 0.4rem;">
+              <div style="display: flex; align-items: center; gap: 0.4rem; flex-wrap: wrap;">
+                <button class="action-btn" onclick="activateBrowserCamera()" id="sub-btn-cam-browser" style="padding: 0.2rem 0.55rem; font-size: 0.7rem;">
+                  <i class="fa-solid fa-video"></i> Use Device Cam
+                </button>
                 <button class="action-btn" onclick="quickSwitchCamera(0)" id="sub-btn-cam-0" style="padding: 0.2rem 0.55rem; font-size: 0.7rem;">
                   <i class="fa-solid fa-laptop"></i> Use Laptop Cam 0
                 </button>

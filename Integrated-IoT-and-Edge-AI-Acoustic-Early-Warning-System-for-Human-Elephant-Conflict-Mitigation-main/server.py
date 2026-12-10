@@ -2001,20 +2001,29 @@ class ESP32CameraCapture:
 camera_stream = None
 camera_lock = threading.Lock()
 
+def has_local_hardware_camera():
+    """Returns True if the host machine can attach local USB/integrated cameras."""
+    if sys.platform == 'win32':
+        return True
+    return any(os.path.exists(f"/dev/video{i}") for i in range(4))
+
 def get_camera_stream():
     global camera_stream
     with camera_lock:
         if camera_stream is None or not camera_stream.isOpened():
             src = get_configured_camera_source()
             if isinstance(src, int):
-                camera_stream = cv2.VideoCapture(src, cv2.CAP_DSHOW)
+                if not has_local_hardware_camera():
+                    return None
+                backend = cv2.CAP_DSHOW if sys.platform == 'win32' else cv2.CAP_ANY
+                camera_stream = cv2.VideoCapture(src, backend)
                 if camera_stream.isOpened():
                     camera_stream.set(cv2.CAP_PROP_FRAME_WIDTH, 1280)
                     camera_stream.set(cv2.CAP_PROP_FRAME_HEIGHT, 720)
                 else:
                     print(f"[CAMERA] Notice: External USB webcam (Index {src}) is offline or busy.")
                     if src != 0:
-                        fallback = cv2.VideoCapture(0, cv2.CAP_DSHOW)
+                        fallback = cv2.VideoCapture(0, backend)
                         if fallback.isOpened():
                             fallback.set(cv2.CAP_PROP_FRAME_WIDTH, 1280)
                             fallback.set(cv2.CAP_PROP_FRAME_HEIGHT, 720)
@@ -2067,6 +2076,7 @@ def camera_config_endpoint():
         "camera_source": active_src,
         "is_esp32": not isinstance(active_src, int),
         "is_usb": isinstance(active_src, int),
+        "has_local_camera": has_local_hardware_camera(),
         "camera_name": get_camera_display_name(active_src),
         "available_devices": devices,
         "saved_custom_ip": get_saved_custom_ip()
@@ -2163,6 +2173,57 @@ def camera_devices_endpoint():
         "devices": get_available_camera_devices()
     })
 
+def _record_and_dispatch_camera_detection(det, annotated_frame, device_id, camera_source, camera_label):
+    """Save detection evidence, record locally/cloud, and dispatch alerts under cooldown."""
+    now_dt = datetime.now(timezone.utc)
+    now_iso = now_dt.isoformat()
+    safe_tag = str(camera_source).replace('/', '_').replace(':', '_')
+    ev_filename = f"elephant_cam{safe_tag}_{now_dt.strftime('%Y%m%d_%H%M%S')}.jpg"
+    static_dir = os.path.abspath(os.path.join(base_dir, 'static', 'detections'))
+    os.makedirs(static_dir, exist_ok=True)
+    ev_path = os.path.join(static_dir, ev_filename)
+    if annotated_frame is not None:
+        cv2.imwrite(ev_path, annotated_frame)
+
+    ff_dir = os.path.abspath(os.path.join(base_dir, '..', 'WelcomeScreen', 'fall_final', 'detected_elephants'))
+    if os.path.exists(ff_dir) and annotated_frame is not None:
+        try:
+            cv2.imwrite(os.path.join(ff_dir, ev_filename), annotated_frame)
+        except Exception:
+            pass
+
+    payload = {
+        "device_id": device_id,
+        "timestamp": now_iso,
+        "detection": "ELEPHANT_DETECTED",
+        "elephant_count": det.elephant_count,
+        "confidence": det.highest_confidence,
+        "image_path": ev_filename,
+        "camera_source": camera_source,
+        "camera_name": camera_label
+    }
+    _save_local_detection_record(payload)
+    sync_detection_record(now_iso, det.elephant_count, det.highest_confidence, ev_filename, ev_path, send_alert=False)
+
+    if is_web_notification_active():
+        try:
+            from free_alert_service import get_free_alert_manager
+            get_free_alert_manager().dispatch_multichannel_alert(
+                count=det.elephant_count,
+                confidence=det.highest_confidence,
+                image_path=ev_path,
+                location_name=f"Camera ({camera_label})",
+                device_id=device_id
+            )
+        except Exception as ae:
+            print(f"[STREAM-ALERT] Notice: {ae}")
+    else:
+        print("[STREAM-ALERT] Telegram/multi-channel alerts suppressed: Web notifications not activated.")
+
+    print(f"[AI-STREAM-DETECTION] 🐘 Elephant detected on {camera_label}! Count: {det.elephant_count}, Conf: {det.highest_confidence*100:.1f}%")
+    return ev_filename
+
+
 @app.route('/api/camera/stream')
 def camera_stream_route():
     """Live MJPEG video feed route for web dashboard with real-time AI Elephant Detection on active camera"""
@@ -2211,52 +2272,9 @@ def camera_stream_route():
                                 f"WEBCAM-{src}", True, det.highest_confidence
                             )
                             if should_alert:
-                                now_dt = datetime.now(timezone.utc)
-                                now_iso = now_dt.isoformat()
-                                ev_filename = f"elephant_cam{src}_{now_dt.strftime('%Y%m%d_%H%M%S')}.jpg"
-                                static_dir = os.path.abspath(os.path.join(base_dir, 'static', 'detections'))
-                                os.makedirs(static_dir, exist_ok=True)
-                                ev_path = os.path.join(static_dir, ev_filename)
-                                cv2.imwrite(ev_path, frame)
-
-                                # Mirror to fall_final detected_elephants
-                                ff_dir = os.path.abspath(os.path.join(base_dir, '..', 'WelcomeScreen', 'fall_final', 'detected_elephants'))
-                                if os.path.exists(ff_dir):
-                                    try:
-                                        cv2.imwrite(os.path.join(ff_dir, ev_filename), frame)
-                                    except Exception:
-                                        pass
-
-                                payload = {
-                                    "device_id": f"WEBCAM-CAM{src}",
-                                    "timestamp": now_iso,
-                                    "detection": "ELEPHANT_DETECTED",
-                                    "elephant_count": det.elephant_count,
-                                    "confidence": det.highest_confidence,
-                                    "image_path": ev_filename,
-                                    "camera_source": src,
-                                    "camera_name": cam_label
-                                }
-                                _save_local_detection_record(payload)
-                                sync_detection_record(now_iso, det.elephant_count, det.highest_confidence, ev_filename, ev_path, send_alert=False)
-
-                                # Dispatch Multi-Channel Notifications (Telegram + Email/SMS)
-                                if is_web_notification_active():
-                                    try:
-                                        from free_alert_service import get_free_alert_manager
-                                        get_free_alert_manager().dispatch_multichannel_alert(
-                                            count=det.elephant_count,
-                                            confidence=det.highest_confidence,
-                                            image_path=ev_path,
-                                            location_name=f"Camera ({cam_label})",
-                                            device_id=f"WEBCAM-{src}"
-                                        )
-                                    except Exception as ae:
-                                        print(f"[STREAM-ALERT] Notice: {ae}")
-                                else:
-                                    print(f"[STREAM-ALERT] Telegram/multi-channel alerts suppressed: Web notifications not activated.")
-
-                                print(f"[AI-STREAM-DETECTION] 🐘 Elephant detected on {cam_label}! Count: {det.elephant_count}, Conf: {det.highest_confidence*100:.1f}%")
+                                _record_and_dispatch_camera_detection(
+                                    det, frame, f"WEBCAM-CAM{src}", src, cam_label
+                                )
                     except Exception as de:
                         pass
 
@@ -2307,7 +2325,10 @@ def camera_stream_route():
                 cv2.putText(placeholder, f"Target Source: {src}", (160, 180), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (220, 220, 220), 1)
                 
                 if isinstance(src, int):
-                    status_msg = "Initializing camera feed..." if reconnect_attempts < 6 else "Camera In Use or Disconnected"
+                    if not has_local_hardware_camera():
+                        status_msg = "Cloud Host Mode - Use Device Cam"
+                    else:
+                        status_msg = "Initializing camera feed..." if reconnect_attempts < 6 else "Camera In Use or Disconnected"
                 else:
                     status_msg = "Connecting to camera stream..." if reconnect_attempts < 6 else "Camera Offline - Ensure IP is reachable"
                 
@@ -2321,6 +2342,71 @@ def camera_stream_route():
                 time.sleep(0.8)
 
     return Response(generate(), mimetype='multipart/x-mixed-replace; boundary=frame')
+
+
+@app.route('/api/camera/analyze-frame', methods=['POST'])
+def analyze_browser_camera_frame():
+    """Run SSD MobileNet v3 elephant detection on a frame captured by the user's browser camera."""
+    try:
+        img_bytes = None
+        if 'frame' in request.files:
+            img_bytes = request.files['frame'].read()
+        elif 'image' in request.files:
+            img_bytes = request.files['image'].read()
+        elif request.is_json:
+            data = request.get_json(silent=True) or {}
+            b64 = data.get('image_base64', '')
+            if b64:
+                import base64
+                if ',' in b64:
+                    b64 = b64.split(',', 1)[1]
+                img_bytes = base64.b64decode(b64)
+        elif request.data:
+            img_bytes = request.data
+
+        if not img_bytes:
+            return jsonify({"status": "error", "error": "No image frame provided"}), 400
+
+        np_arr = np.frombuffer(img_bytes, np.uint8)
+        decoded = cv2.imdecode(np_arr, cv2.IMREAD_COLOR)
+        if decoded is None:
+            return jsonify({"status": "error", "error": "Invalid image frame"}), 400
+
+        frame_h, frame_w = decoded.shape[:2]
+        threshold = float(request.form.get('confidence') or request.args.get('confidence') or 0.65)
+        threshold = max(0.35, min(0.95, threshold))
+
+        from ai_elephant_detector import get_elephant_detector, get_cooldown_manager
+        detector = get_elephant_detector()
+        cooldown_mgr = get_cooldown_manager()
+
+        det = detector.detect(decoded, confidence_threshold=threshold, annotate=True)
+        if det.error:
+            return jsonify({"status": "error", "error": det.error}), 503
+
+        alert_triggered = False
+        saved_image = None
+        if det.elephant_detected and cooldown_mgr:
+            should_alert, _ = cooldown_mgr.should_trigger_alert(
+                "DEVICE-CAM", True, det.highest_confidence
+            )
+            if should_alert:
+                alert_triggered = True
+                saved_image = _record_and_dispatch_camera_detection(
+                    det, det.annotated_frame, "DEVICE-CAM", "browser", "Device Camera"
+                )
+
+        res = det.to_dict()
+        res.update({
+            "status": "success",
+            "frame_width": int(frame_w),
+            "frame_height": int(frame_h),
+            "alert_triggered": alert_triggered,
+            "saved_image": saved_image
+        })
+        return jsonify(res)
+    except Exception as e:
+        return jsonify({"status": "error", "error": str(e)}), 500
 
 def parse_detection_datetime(ts_str, date_str=None, time_str=None):
     """
