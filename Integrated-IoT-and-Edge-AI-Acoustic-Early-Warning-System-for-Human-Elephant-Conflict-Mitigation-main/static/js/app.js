@@ -9,7 +9,9 @@ document.addEventListener('DOMContentLoaded', () => {
   // Initial Data Fetch & Module Initialization
   fetchStatusAndNodes();
   fetchDSSRecommendations();
-  initAudioDSP();
+  if (typeof initAudioDSP === 'function') {
+    initAudioDSP();
+  }
 
   // Initialize Supabase Realtime if configured
   initSupabaseRealtime();

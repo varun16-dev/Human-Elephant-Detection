@@ -2373,7 +2373,7 @@ def analyze_browser_camera_frame():
             return jsonify({"status": "error", "error": "Invalid image frame"}), 400
 
         frame_h, frame_w = decoded.shape[:2]
-        threshold = float(request.form.get('confidence') or request.args.get('confidence') or 0.65)
+        threshold = float(request.form.get('confidence') or request.args.get('confidence') or 0.55)
         threshold = max(0.35, min(0.95, threshold))
 
         from ai_elephant_detector import get_elephant_detector, get_cooldown_manager
@@ -2386,11 +2386,14 @@ def analyze_browser_camera_frame():
 
         alert_triggered = False
         saved_image = None
-        if det.elephant_detected and cooldown_mgr:
-            should_alert, _ = cooldown_mgr.should_trigger_alert(
-                "DEVICE-CAM", True, det.highest_confidence
-            )
-            if should_alert:
+        is_single_photo = str(request.form.get('single_frame') or request.args.get('single_frame') or '').lower() in ('1', 'true', 'yes')
+        if det.elephant_detected:
+            should_save = is_single_photo
+            if not should_save and cooldown_mgr:
+                should_save, _ = cooldown_mgr.should_trigger_alert(
+                    "DEVICE-CAM", True, det.highest_confidence
+                )
+            if should_save:
                 alert_triggered = True
                 saved_image = _record_and_dispatch_camera_detection(
                     det, det.annotated_frame, "DEVICE-CAM", "browser", "Device Camera"

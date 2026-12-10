@@ -198,7 +198,6 @@ window.verifyAndNotifyPolice = async function(incidentId) {
     alert('Communication error: ' + e.message);
   }
 };
-}
 
 // Get notification badge HTML
 function getNotificationBadge(status) {

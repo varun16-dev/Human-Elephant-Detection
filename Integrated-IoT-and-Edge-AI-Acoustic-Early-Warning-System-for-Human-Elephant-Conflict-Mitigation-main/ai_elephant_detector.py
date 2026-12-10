@@ -110,8 +110,12 @@ class ElephantDetector:
                     self.is_loaded = False
                     return
 
-                # Load OpenCV DNN detection model
-                net = cv2.dnn_DetectionModel(weights, config)
+                # Load OpenCV DNN detection model (with readNetFromTensorflow fallback)
+                try:
+                    net = cv2.dnn_DetectionModel(weights, config)
+                except Exception:
+                    tf_net = cv2.dnn.readNetFromTensorflow(weights, config)
+                    net = cv2.dnn_DetectionModel(tf_net)
                 net.setInputSize(320, 320)
                 net.setInputScale(1.0 / 127.5)
                 net.setInputMean((127.5, 127.5, 127.5))

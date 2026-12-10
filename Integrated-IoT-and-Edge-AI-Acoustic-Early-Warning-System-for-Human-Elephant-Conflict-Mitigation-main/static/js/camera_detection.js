@@ -1574,6 +1574,7 @@ window.uploadTestPhotoForAI = function(input) {
   if (!file) return;
   const fd = new FormData();
   fd.append('frame', file, file.name);
+  fd.append('single_frame', '1');
   fetch('/api/camera/analyze-frame', { method: 'POST', body: fd })
     .then(r => r.json())
     .then(res => {
